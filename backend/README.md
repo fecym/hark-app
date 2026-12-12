@@ -1,6 +1,6 @@
 # 小记后端
 
-FastAPI + SQLAlchemy + Alembic，支持 SQLite 和 MySQL。
+FastAPI + SQLAlchemy + Alembic，支持 PostgreSQL、MySQL 和 SQLite。
 
 ## 启动
 
@@ -16,13 +16,25 @@ Swagger：
 
 <http://localhost:8000/docs>
 
-当前开发环境的 `.env` 使用 MySQL：
+当前开发环境的 `.env` 使用 PostgreSQL：
+
+```env
+DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/hark_app
+```
+
+如果密码包含 `@`，必须 URL 编码：
+
+```env
+DATABASE_URL=postgresql+asyncpg://user:password%40example@localhost:5432/hark_app
+```
+
+MySQL 示例：
 
 ```env
 DATABASE_URL=mysql+aiomysql://user:password@localhost:3306/hark_app?charset=utf8mb4
 ```
 
-如果改用 SQLite：
+SQLite 示例：
 
 ```env
 DATABASE_URL=sqlite+aiosqlite:///./hark.db
@@ -101,7 +113,7 @@ b940c8506cf6 (head)
 - `users.phone` 允许 NULL；
 - JWT token 字段不依赖过长唯一索引；
 - `user_tokens.expires_at` 由应用写入；
-- MySQL 和 SQLite 均可创建结构。
+- PostgreSQL、MySQL 和 SQLite 均可创建结构。
 
 ## 现有本地数据库
 
@@ -109,6 +121,7 @@ b940c8506cf6 (head)
 
 不要直接执行 `alembic stamp head`，除非确认旧数据库结构与当前模型完全一致。
 
+- PostgreSQL：先检查 `alembic_version` 和业务数据；
 - SQLite：备份 `hark.db` 后重建；
 - MySQL：先检查是否有业务数据，再决定手工迁移或重建；
 - 迁移步骤见 `../docs/数据库迁移指南.md`；

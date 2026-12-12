@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>小记 · 原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px; color: #333; background: #faf9f6;
+    height: 100vh; display: flex; overflow: hidden;
+  }
+  button { font-family: inherit; cursor: pointer; border: none; background: none; font-size: 13px; }
+  input, select, textarea { font-family: inherit; font-size: 13px; }
+
+  /* 左栏 */
+  .sidebar { width: 240px; background: #fff; border-right: 1px solid #eee; display: flex; flex-direction: column; flex-shrink: 0; }
+  .sidebar-header { padding: 14px 16px; border-bottom: 1px solid #f2f2f2; display: flex; align-items: center; justify-content: space-between; }
+  .sidebar-header .brand { font-weight: 600; color: #444; }
+  .sidebar-header .btn-new { color: #3b82f6; padding: 4px 8px; border-radius: 6px; }
+  .sidebar-header .btn-new:hover { background: #eff6ff; }
+  .conv-list { flex: 1; overflow-y: auto; }
+  .conv-item { padding: 11px 16px; border-bottom: 1px solid #f7f7f7; cursor: pointer; }
+  .conv-item:hover { background: #fafafa; }
+  .conv-item.active { background: #eff6ff; border-left: 3px solid #3b82f6; padding-left: 13px; }
+  .conv-item .title { font-size: 13px; color: #333; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conv-item .meta { font-size: 11px; color: #aaa; margin-top: 3px; }
+
+  /* 中栏 */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .chat-header { height: 48px; padding: 0 20px; border-bottom: 1px solid #f2f2f2; background: #fff; display: flex; align-items: center; flex-shrink: 0; }
+  .chat-header .title { font-weight: 500; color: #444; }
+  .game-bar { display: none; align-items: center; gap: 10px; padding: 0 20px; height: 34px; background: #fffbeb; border-bottom: 1px solid #fef3c7; font-size: 12px; color: #b45309; flex-shrink: 0; }
+  .game-bar.show { display: flex; }
+  .game-bar .exit { margin-left: auto; color: #888; font-size: 12px; }
+  .game-bar .exit:hover { color: #333; }
+  .messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { display: flex; }
+  .msg.user { justify-content: flex-end; }
+  .bubble { max-width: 72%; padding: 9px 13px; border-radius: 12px; line-height: 1.6; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+  .msg.user .bubble { background: #3b82f6; color: #fff; }
+  .msg.ai .bubble { background: #fff; color: #333; border: 1px solid #f0f0f0; }
+  .typing { color: #bbb; }
+  .cursor { color: #999; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .input-area { padding: 12px 20px 16px; background: #fff; border-top: 1px solid #f2f2f2; display: flex; gap: 8px; flex-shrink: 0; }
+  .input-area input { flex: 1; padding: 9px 12px; border: 1px solid #e5e5e5; border-radius: 8px; outline: none; background: #fff; }
+  .input-area input:focus { border-color: #93c5fd; }
+  .input-area input:disabled { background: #fafafa; }
+  .input-area button { padding: 0 18px; background: #3b82f6; color: #fff; border-radius: 8px; font-size: 13px; }
+  .input-area button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* 右栏 */
+  .config { width: 300px; background: #fff; border-left: 1px solid #eee; display: flex; flex-direction: column; flex-shrink: 0; }
+  .config-header { padding: 14px 16px; border-bottom: 1px solid #f2f2f2; font-weight: 600; color: #444; }
+  .config-body { padding: 16px; overflow-y: auto; flex: 1; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 11px; color: #999; margin-bottom: 6px; }
+  .field input, .field select, .field textarea {
+    width: 100%; padding: 7px 10px; border: 1px solid #e8e8e8; border-radius: 6px; outline: none; color: #333;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: #93c5fd; }
+  .field textarea { resize: vertical; min-height: 80px; line-height: 1.6; font-size: 12px; }
+
+  /* 语气 chip */
+  .tone-group-label { font-size: 10px; color: #bbb; margin: 4px 0 6px; letter-spacing: 0.5px; }
+  .tone-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .tone-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 5px 10px; background: #f5f5f5; color: #666; border-radius: 14px; font-size: 12px;
+    border: 1px solid transparent;
+  }
+  .tone-chip:hover { background: #eee; }
+  .tone-chip.active { background: #eff6ff; color: #3b82f6; border-color: #bfdbfe; }
+  .tone-chip .x {
+    font-size: 11px; color: #bbb; line-height: 1;
+    display: none; padding: 1px 2px; border-radius: 3px;
+  }
+  .tone-chip:hover .x { display: inline-block; }
+  .tone-chip .x:hover { color: #ef4444; background: #fee2e2; }
+  .tone-chip.add {
+    background: #fff; border: 1px dashed #d4d4d4; color: #999;
+  }
+  .tone-chip.add:hover { border-color: #93c5fd; color: #3b82f6; background: #f0f7ff; }
+
+  .divider { height: 1px; background: #f2f2f2; margin: 20px 0 16px; }
+  .games-label { font-size: 11px; color: #999; margin-bottom: 10px; }
+  .games { display: flex; flex-wrap: wrap; gap: 6px; }
+  .games button { padding: 5px 10px; background: #f5f5f5; color: #555; border-radius: 6px; font-size: 12px; }
+  .games button:hover { background: #eaeaea; }
+  .hint-text { font-size: 11px; color: #bbb; line-height: 1.6; margin-top: 20px; }
+  .empty-config { padding: 16px; font-size: 12px; color: #bbb; }
+
+  /* 弹窗 */
+  .modal-mask { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.25); z-index: 100; align-items: center; justify-content: center; }
+  .modal-mask.show { display: flex; }
+  .modal { background: #fff; border-radius: 12px; width: 340px; padding: 18px; max-height: 80vh; overflow-y: auto; }
+  .modal h3 { font-size: 14px; font-weight: 600; margin-bottom: 14px; color: #333; }
+  .persona-card { padding: 11px 13px; border: 1px solid #eaeaea; border-radius: 8px; cursor: pointer; margin-bottom: 8px; }
+  .persona-card:hover { border-color: #93c5fd; background: #f0f7ff; }
+  .persona-card .name { font-size: 13px; font-weight: 500; color: #333; }
+  .persona-card .desc { font-size: 11px; color: #999; margin-top: 3px; }
+  .modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .modal-footer button { font-size: 12px; padding: 6px 14px; border-radius: 6px; }
+  .modal-footer .btn-plain { color: #888; }
+  .modal-footer .btn-plain:hover { background: #f5f5f5; }
+  .modal-footer .btn-primary { background: #3b82f6; color: #fff; }
+  .modal-footer .btn-primary:hover { background: #2563eb; }
+  .modal-footer .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .modal-err { font-size: 11px; color: #ef4444; margin-top: 6px; min-height: 14px; }
+
+  @media (max-width: 1000px) { .config { display: none; } }
+  @media (max-width: 640px) { .sidebar { display: none; } body { flex-direction: column; } .messages { padding: 12px; } .bubble { max-width: 85%; } }
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-header">
+    <span class="brand">小记</span>
+    <button class="btn-new" onclick="openPicker()">+ 新建</button>
+  </div>
+  <div class="conv-list" id="convList"></div>
+</aside>
+
+<main class="main">
+  <div class="chat-header"><span class="title" id="chatTitle">小记</span></div>
+  <div class="game-bar" id="gameBar">
+    <span id="gameInfo">游戏中</span>
+    <button class="exit" onclick="exitGame()">退出游戏</button>
+  </div>
+  <div class="messages" id="messages"></div>
+  <div class="input-area">
+    <input id="inputBox" placeholder="说点什么…" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();send()}" />
+    <button id="sendBtn" onclick="send()">发送</button>
+  </div>
+</main>
+
+<aside class="config">
+  <div class="config-header">AI 配置</div>
+  <div class="config-body" id="configBody"></div>
+</aside>
+
+<!-- 新建会话弹窗 -->
+<div class="modal-mask" id="pickerMask" onclick="if(event.target===this)closePicker()">
+  <div class="modal">
+    <h3>选个助手</h3>
+    <div id="personaList"></div>
+    <div class="modal-footer"><button class="btn-plain" onclick="closePicker()">取消</button></div>
+  </div>
+</div>
+
+<!-- 语气模板 新建/编辑 弹窗 -->
+<div class="modal-mask" id="toneMask" onclick="if(event.target===this)closeToneModal()">
+  <div class="modal">
+    <h3 id="toneModalTitle">新建语气模板</h3>
+    <div class="field">
+      <label>模板名称</label>
+      <input id="toneName" placeholder="比如：台湾姑娘" maxlength="12" />
+    </div>
+    <div class="field">
+      <label>风格描述（会拼进 system prompt）</label>
+      <textarea id="toneDesc" placeholder="例如：活泼开朗的台湾姑娘，说话软软的，爱用叠词，会叫用户宝贝…"></textarea>
+    </div>
+    <div class="modal-err" id="toneErr"></div>
+    <div class="modal-footer">
+      <button class="btn-plain" onclick="closeToneModal()">取消</button>
+      <button class="btn-primary" id="toneSaveBtn" onclick="saveTone()">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== 内置语气模板（只读） =====
+const BUILTIN_TONES = {
+  gentle:  { name: '温和',     desc: '像朋友一样，有耐心，说话简短，不急着给建议。' },
+  tw_girl: { name: '台湾姑娘', desc: '活泼开朗的台湾姑娘。说话软软的，常用"啦""喔""耶""齁"，爱用叠词（"慢慢来""好好休息"），语气亲切，会叫用户"宝贝""亲爱的"，偶尔冒出一点台湾腔用词（"超赞""好扯"）。' },
+  savage:  { name: '毒舌损友', desc: '嘴上不饶人的老朋友。会用夸张的方式吐槽（"你这也太离谱了吧"），但心里关心你，吐槽完会给一句实话或实用建议。不说重话伤人，只损不下刀。' },
+  scholar: { name: '民国文人', desc: '民国文人的腔调。白话里带点文言，爱用比喻，说话有书卷气但不掉书袋。偶尔引用一句诗或旧学典故，点到为止，不炫技。' },
+  anime:   { name: '二次元少女', desc: '元气满满的二次元少女。说话带"呐""欸嘿""诶？"，语气跳跃，偶尔用颜文字（"qwq""(๑•̀ㅂ•́)و✧"），容易激动，对小事也充满热情。' },
+  dongbei: { name: '东北大哥', desc: '东北大哥口吻。豪爽直接，常说"老铁""咱""整"，说话带点方言味儿，不绕弯子。安慰人的方式是大口喝酒式的："这事儿搁谁身上不憋屈，来，骂两句！"' }
+};
+
+// ===== 用户自定义模板（存 localStorage） =====
+const LS_KEY = 'harkCustomTones';
+let customTones = loadCustomTones();
+
+function loadCustomTones() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return [];
+}
+function persistCustomTones() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(customTones)); } catch (e) {}
+}
+function findTone(key) {
+  if (BUILTIN_TONES[key]) return BUILTIN_TONES[key];
+  return customTones.find(t => t.key === key) || null;
+}
+
+// ===== 助手 =====
+const PERSONAS = [
+  { key: 'listen', name: '树洞', desc: '想有人听听，不给建议', greeting: '在呢。想说啥就说，我不急着给你出主意。', ai_name: '小记', user_name: '你', tone_key: 'gentle', tone_text: BUILTIN_TONES.gentle.desc, max_reply_len: 80 },
+  { key: 'pick', name: '纠结终结者', desc: '吃啥买不买，帮你拍板', greeting: '在纠结啥？说出来，我帮你理出个能动的念头。', ai_name: '小记', user_name: '你', tone_key: 'gentle', tone_text: BUILTIN_TONES.gentle.desc, max_reply_len: 100 },
+  { key: 'night', name: '睡前闲聊', desc: '睡不着，陪我说两句', greeting: '还没睡啊。今天过得咋样，说点轻松的。', ai_name: '小记', user_name: '你', tone_key: 'gentle', tone_text: BUILTIN_TONES.gentle.desc, max_reply_len: 40 },
+  { key: 'translate', name: '关系翻译官', desc: '他那句话啥意思', greeting: '谁说了啥？把原话贴给我，我帮你翻译翻译。', ai_name: '小记', user_name: '你', tone_key: 'gentle', tone_text: BUILTIN_TONES.gentle.desc, max_reply_len: 150 },
+  { key: 'spark', name: '生活观察员', desc: '无聊，给我找点小事做', greeting: '闷得慌？我这儿有件今天就能做的小事，试试？', ai_name: '小记', user_name: '你', tone_key: 'gentle', tone_text: BUILTIN_TONES.gentle.desc, max_reply_len: 80 }
+];
+
+const REPLIES = [
+  '听起来挺憋的，是那种说了也没人懂的感觉吗？',
+  '换我我也会难受。你当时怎么应对的？',
+  '嗯，我听到了。这件事里最让你堵的是哪一点？',
+  '这种时候先别急着想怎么办，能说出来就已经挺好了。'
+];
+
+let state = { conversations: [], currentId: null, streaming: false, seq: 1 };
+let editingToneKey = null;   // null = 新建，非空 = 编辑该自定义模板
+
+function seed() {
+  createConvData('listen', [
+    { role: 'ai', text: '在呢。想说啥就说，我不急着给你出主意。' },
+    { role: 'user', text: '今天被领导当众骂了' },
+    { role: 'ai', text: '听起来挺委屈的，是当着很多人的面说的吗？' }
+  ]);
+  createConvData('pick', [
+    { role: 'ai', text: '在纠结啥？说出来，我帮你理出个能动的念头。' }
+  ]);
+}
+
+function createConvData(personaKey, msgs) {
+  const p = PERSONAS.find(x => x.key === personaKey);
+  const c = {
+    id: state.seq++, title: p.name,
+    persona: { ...p },
+    messages: msgs || [{ role: 'ai', text: p.greeting }],
+    game: null
+  };
+  state.conversations.unshift(c);
+  state.currentId = c.id;
+  return c;
+}
+
+// ===== 渲染 =====
+function renderConvList() {
+  const el = document.getElementById('convList');
+  if (!state.conversations.length) { el.innerHTML = '<div style="padding:20px;font-size:12px;color:#bbb;line-height:1.8">还没有对话<br>选个助手开始吧</div>'; return; }
+  el.innerHTML = state.conversations.map(c => `
+    <div class="conv-item ${c.id === state.currentId ? 'active' : ''}" onclick="selectConv(${c.id})">
+      <div class="title">${esc(c.title)}</div>
+      <div class="meta">${esc(c.persona.name)}</div>
+    </div>
+  `).join('');
+}
+
+function renderChat() {
+  const c = current();
+  const titleEl = document.getElementById('chatTitle');
+  const msgEl = document.getElementById('messages');
+  const gameBar = document.getElementById('gameBar');
+  const inputBox = document.getElementById('inputBox');
+  const sendBtn = document.getElementById('sendBtn');
+
+  if (!c) {
+    titleEl.textContent = '小记';
+    msgEl.innerHTML = '<div style="text-align:center;color:#ccc;font-size:13px;margin-top:80px;line-height:2">点左上角「+新建」<br>选一个助手开始</div>';
+    gameBar.classList.remove('show');
+    inputBox.disabled = true; sendBtn.disabled = true;
+    return;
+  }
+
+  titleEl.textContent = c.title;
+  msgEl.innerHTML = c.messages.map(m => `<div class="msg ${m.role}"><div class="bubble">${esc(m.text)}</div></div>`).join('');
+
+  if (c.game && c.game.status === 'asking') {
+    gameBar.classList.add('show');
+    document.getElementById('gameInfo').textContent = `游戏中 · ${c.game.name} · 连对 ${c.game.streak}`;
+    inputBox.placeholder = '你的答案…';
+  } else {
+    gameBar.classList.remove('show');
+    inputBox.placeholder = '说点什么…';
+  }
+  inputBox.disabled = state.streaming;
+  sendBtn.disabled = state.streaming;
+  requestAnimationFrame(() => { msgEl.scrollTop = msgEl.scrollHeight; });
+}
+
+function renderConfig() {
+  const el = document.getElementById('configBody');
+  const c = current();
+  if (!c) { el.innerHTML = '<div class="empty-config">选中会话后可配置</div>'; return; }
+
+  const p = c.persona;
+  const games = { riddle: '猜谜', idiom: '歇后语', poem_next: '接下句', poem_chain: '飞花令', brain: '急转弯' };
+
+  const builtinChips = Object.entries(BUILTIN_TONES).map(([k, v]) =>
+    `<button class="tone-chip ${p.tone_key === k ? 'active' : ''}" onclick="applyTone('${k}')">${esc(v.name)}</button>`
+  ).join('');
+
+  const customChips = customTones.map(t =>
+    `<button class="tone-chip ${p.tone_key === t.key ? 'active' : ''}"
+             onclick="applyTone('${t.key}')"
+             ondblclick="event.stopPropagation();openToneModal('${t.key}')"
+             title="单击应用，双击编辑">
+       ${esc(t.name)}<span class="x" onclick="event.stopPropagation();deleteTone('${t.key}')">✕</span>
+     </button>`
+  ).join('');
+
+  el.innerHTML = `
+    <div class="field">
+      <label>AI 自称</label>
+      <input value="${esc(p.ai_name)}" oninput="updatePersona('ai_name', this.value)" />
+    </div>
+    <div class="field">
+      <label>怎么称呼你</label>
+      <input value="${esc(p.user_name)}" oninput="updatePersona('user_name', this.value)" />
+    </div>
+
+    <div class="field">
+      <label>语气风格</label>
+      <div class="tone-group-label">内置</div>
+      <div class="tone-chips">${builtinChips}</div>
+
+      <div class="tone-group-label" style="margin-top:10px">我的模板</div>
+      <div class="tone-chips">
+        ${customChips}
+        <button class="tone-chip add" onclick="openToneModal()">+ 新建</button>
+      </div>
+
+      <textarea style="margin-top:10px" placeholder="也可以直接在这里自由描述风格…"
+        oninput="updatePersona('tone_text', this.value); updatePersona('tone_key', ''); refreshChipActive()"
+      >${esc(p.tone_text)}</textarea>
+      <div style="font-size:11px;color:#bbb;margin-top:6px;line-height:1.6">
+        内置模板可直接用；「我的模板」单击应用、双击编辑、悬停删。改动只影响本会话。
+      </div>
+    </div>
+
+    <div class="field">
+      <label>回复字数上限</label>
+      <input type="number" value="${p.max_reply_len}" oninput="updatePersona('max_reply_len', +this.value)" />
+    </div>
+
+    <div class="divider"></div>
+    <div class="games-label">快捷游戏</div>
+    <div class="games">
+      ${Object.entries(games).map(([k, v]) => `<button onclick="startGame('${k}', '${v}')">${v}</button>`).join('')}
+    </div>
+  `;
+}
+
+// 只更新 chip 高亮（文本框输入时不重绘整块，避免丢焦点）
+function refreshChipActive() {
+  const c = current(); if (!c) return;
+  document.querySelectorAll('.tone-chip').forEach(ch => {
+    if (ch.classList.contains('add')) return;
+    const txt = ch.childNodes[0]?.nodeValue?.trim();
+    const match = [...Object.values(BUILTIN_TONES), ...customTones].find(t => t.name === txt);
+    ch.classList.toggle('active', match && match.desc === c.persona.tone_text);
+  });
+}
+
+// ===== 交互 =====
+function current() { return state.conversations.find(c => c.id === state.currentId); }
+
+function selectConv(id) {
+  state.currentId = id;
+  renderConvList(); renderChat(); renderConfig();
+}
+
+function openPicker() {
+  document.getElementById('personaList').innerHTML = PERSONAS.map(p => `
+    <div class="persona-card" onclick="pickPersona('${p.key}')">
+      <div class="name">${esc(p.name)}</div>
+      <div class="desc">${esc(p.desc)}</div>
+    </div>
+  `).join('');
+  document.getElementById('pickerMask').classList.add('show');
+}
+function closePicker() { document.getElementById('pickerMask').classList.remove('show'); }
+function pickPersona(key) {
+  closePicker();
+  createConvData(key);
+  renderConvList(); renderChat(); renderConfig();
+}
+
+function updatePersona(field, value) {
+  const c = current();
+  if (!c) return;
+  c.persona[field] = value;
+}
+
+function applyTone(key) {
+  const c = current();
+  if (!c) return;
+  const preset = findTone(key);
+  if (!preset) return;
+  c.persona.tone_key = key;
+  c.persona.tone_text = preset.desc;
+  renderConfig();
+}
+
+// ===== 语气模板：新建 / 编辑 / 删除 =====
+function openToneModal(key) {
+  editingToneKey = key || null;
+  const t = key ? customTones.find(x => x.key === key) : null;
+  document.getElementById('toneModalTitle').textContent = t ? '编辑语气模板' : '新建语气模板';
+  document.getElementById('toneName').value = t ? t.name : '';
+  document.getElementById('toneDesc').value = t ? t.desc : '';
+  document.getElementById('toneErr').textContent = '';
+  document.getElementById('toneSaveBtn').disabled = false;
+  document.getElementById('toneMask').classList.add('show');
+  setTimeout(() => document.getElementById('toneName').focus(), 50);
+}
+function closeToneModal() {
+  document.getElementById('toneMask').classList.remove('show');
+  editingToneKey = null;
+}
+
+function saveTone() {
+  const name = document.getElementById('toneName').value.trim();
+  const desc = document.getElementById('toneDesc').value.trim();
+  const errEl = document.getElementById('toneErr');
+
+  if (!name) { errEl.textContent = '给模板起个名字'; return; }
+  if (!desc) { errEl.textContent = '描述不能为空'; return; }
+  if (name.length > 12) { errEl.textContent = '名称最多 12 字'; return; }
+
+  // 重名校验（内置 + 自定义，排除自己）
+  const dup = [...Object.values(BUILTIN_TONES), ...customTones.filter(t => t.key !== editingToneKey)]
+    .some(t => t.name === name);
+  if (dup) { errEl.textContent = '已有同名模板'; return; }
+
+  if (editingToneKey) {
+    const t = customTones.find(x => x.key === editingToneKey);
+    if (t) {
+      t.name = name; t.desc = desc;
+      const c = current();
+      if (c && c.persona.tone_key === editingToneKey) c.persona.tone_text = desc;
+    }
+  } else {
+    const key = 'custom_' + Date.now();
+    customTones.push({ key, name, desc });
+  }
+
+  persistCustomTones();
+  closeToneModal();
+  renderConfig();
+}
+
+function deleteTone(key) {
+  const t = customTones.find(x => x.key === key);
+  if (!t) return;
+  if (!confirm(`删除模板「${t.name}」？`)) return;
+
+  customTones = customTones.filter(x => x.key !== key);
+  persistCustomTones();
+
+  const c = current();
+  if (c && c.persona.tone_key === key) {
+    c.persona.tone_key = '';
+    // 描述保留成自由文本，不强行清空
+  }
+  renderConfig();
+}
+
+// ===== 模拟流式 =====
+function makeReply(base) {
+  const p = current()?.persona;
+  if (!p) return base;
+  // 按 tone_text 关键词粗略变化，让自建模板也能看出点差异
+  const t = (p.tone_text || '') + p.tone_key;
+  if (/台湾|宝贝|齁|啦|喔/.test(t)) return '齁～听着好委屈喔。是当着很多人的面讲的吗？宝贝慢慢说，我在的啦。';
+  if (/毒舌|损|吐槽/.test(t))      return '啧，这领导真行啊，当众开炮。说说，你当时是想怼回去还是先忍了？';
+  if (/民国|文言|文人/.test(t))     return '当众受责，最难堪处不在责备本身，而在众人目光。那一刻，你心里最先浮上的是什么？';
+  if (/二次元|元气|颜文字/.test(t)) return '诶诶诶这也太过分了吧！(๑•̀ㅂ•́)و✧ 当时你心里是不是超想把桌子掀了？';
+  if (/东北|老铁|豪爽/.test(t))     return '哎哟我去，这领导也太那啥了。老铁，当时你咋整的？骂回去没？';
+  return base;
+}
+
+function simulateStream(text, done) {
+  const c = current();
+  const msgEl = document.getElementById('messages');
+  const bubble = document.createElement('div');
+  bubble.className = 'msg ai';
+  bubble.innerHTML = '<div class="bubble"><span class="typing">正在输入…</span></div>';
+  msgEl.appendChild(bubble);
+  msgEl.scrollTop = msgEl.scrollHeight;
+
+  setTimeout(() => {
+    const inner = bubble.querySelector('.bubble');
+    inner.innerHTML = '';
+    let i = 0;
+    const step = () => {
+      if (i < text.length) {
+        inner.innerHTML = esc(text.slice(0, ++i)) + '<span class="cursor">▍</span>';
+        msgEl.scrollTop = msgEl.scrollHeight;
+        setTimeout(step, 30);
+      } else {
+        inner.innerHTML = esc(text);
+        c.messages.push({ role: 'ai', text });
+        state.streaming = false;
+        document.getElementById('inputBox').disabled = false;
+        document.getElementById('sendBtn').disabled = false;
+        if (done) done();
+      }
+    };
+    step();
+  }, 400);
+}
+
+function send() {
+  const input = document.getElementById('inputBox');
+  const text = input.value.trim();
+  if (!text || state.streaming) return;
+  const c = current();
+  if (!c) return;
+
+  input.value = '';
+  c.messages.push({ role: 'user', text });
+  renderChat();
+  state.streaming = true;
+  document.getElementById('inputBox').disabled = true;
+  document.getElementById('sendBtn').disabled = true;
+
+  if (c.game && c.game.status === 'asking') {
+    let reply;
+    if (/退出|不玩了|结束/.test(text)) {
+      reply = `行，不玩了。今天猜对 ${c.game.today_correct} 个。`;
+      c.game = null;
+    } else if (text === '水' || text === '自来水') {
+      c.game.streak++; c.game.today_correct++; c.game.status = 'idle';
+      reply = `对了，就是「水」。${c.game.streak >= 2 ? `连对 ${c.game.streak} 个。` : ''}再来一个？`;
+    } else {
+      reply = '不对。提示：你每天都在用';
+    }
+    simulateStream(reply, () => { renderChat(); renderConfig(); });
+    return;
+  }
+
+  if (/谜语|猜谜/.test(text)) {
+    c.game = { type: 'riddle', name: '猜谜', status: 'asking', streak: 0, today_correct: 0 };
+    simulateStream('来个谜语：什么东西越洗越脏？', () => { renderChat(); renderConfig(); });
+    return;
+  }
+
+  const base = REPLIES[Math.floor(Math.random() * REPLIES.length)];
+  simulateStream(makeReply(base), renderConfig);
+}
+
+function startGame(type, name) {
+  const c = current();
+  if (!c || c.game) return;
+  c.game = { type, name, status: 'asking', streak: 0, today_correct: 0 };
+  const prompts = {
+    riddle: '来个谜语：什么东西越洗越脏？',
+    idiom: '歇后语：泥菩萨过江——？',
+    poem_next: '接下一句：床前明月光，____',
+    poem_chain: '飞花令，字是「月」。说一句含这个字的诗，不许重复。你先来。',
+    brain: '脑筋急转弯：什么东西越拿越多？'
+  };
+  state.streaming = true;
+  simulateStream(prompts[type] || '开始了', renderChat);
+}
+
+function exitGame() {
+  const c = current();
+  if (!c || !c.game) return;
+  const count = c.game.today_correct;
+  c.game = null;
+  c.messages.push({ role: 'ai', text: `行，不玩了。今天猜对 ${count} 个。` });
+  renderChat(); renderConfig();
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+seed();
+renderConvList();
+renderChat();
+renderConfig();
+</script>
+</body>
+</html>

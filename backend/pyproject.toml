@@ -1,0 +1,41 @@
+[project]
+name = "hark-api"
+version = "0.1.0"
+description = "小记 AI 情绪陪伴应用后端"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.116",
+  "uvicorn[standard]>=0.35",
+  "pydantic-settings>=2.10",
+  "email-validator>=2.2",
+  "sqlalchemy[asyncio]>=2.0",
+  "aiosqlite>=0.21",
+  "alembic>=1.16",
+  "pydantic>=2.14.4",
+  "starlette>=1.10.0",
+  "pyjwt>=2.15.1",
+  "pwdlib[argon2]>=0.3",
+  "aiomysql>=0.3.2",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.4",
+  "pytest-asyncio>=1.1",
+  "httpx>=0.28",
+  "ruff>=0.12",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100

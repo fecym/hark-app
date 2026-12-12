@@ -1,0 +1,42 @@
+ASSISTANTS = [
+    {
+        "key": "listen",
+        "name": "树洞",
+        "description": "想有人听听，不给建议",
+        "greeting": "在呢。想说啥就说，我不急着给你出主意。",
+        "default_tone_key": "gentle",
+        "default_max_reply_len": 80,
+    },
+    {
+        "key": "pick",
+        "name": "纠结终结者",
+        "description": "吃啥买不买，帮你拍板",
+        "greeting": "在纠结啥？说出来，我帮你理出个能动的念头。",
+        "default_tone_key": "gentle",
+        "default_max_reply_len": 100,
+    },
+    {
+        "key": "night",
+        "name": "睡前闲聊",
+        "description": "睡不着，陪我说两句",
+        "greeting": "还没睡啊。今天过得咋样，说点轻松的。",
+        "default_tone_key": "gentle",
+        "default_max_reply_len": 40,
+    },
+    {
+        "key": "translate",
+        "name": "关系翻译官",
+        "description": "他那句话啥意思",
+        "greeting": "谁说了啥？把原话贴给我，我帮你翻译翻译。",
+        "default_tone_key": "gentle",
+        "default_max_reply_len": 150,
+    },
+    {
+        "key": "spark",
+        "name": "生活观察员",
+        "description": "无聊，给我找点小事做",
+        "greeting": "闷得慌？我这儿有件今天就能做的小事，试试？",
+        "default_tone_key": "gentle",
+        "default_max_reply_len": 80,
+    },
+]

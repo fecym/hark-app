@@ -129,9 +129,11 @@ uv run alembic upgrade head
 - 用户列表尚未加入管理员权限模型；
 - 普通用户只能查询自己的用户信息。
 
-当前差异以文档为准：
+当前前端契约与规范：
 
-[前端认证接口契约.md](/Users/fecym/Code/Project/hark-app/docs/前端认证接口契约.md)
+- [前端认证接口契约.md](/Users/fecym/Code/Project/hark-app/docs/前端认证接口契约.md)
+- [前端用户与语气接口契约.md](/Users/fecym/Code/Project/hark-app/docs/前端用户与语气接口契约.md)
+- [前端状态与请求规范.md](/Users/fecym/Code/Project/hark-app/docs/前端状态与请求规范.md)
 
 ## 前端认证接口
 
@@ -151,9 +153,7 @@ uv run alembic upgrade head
 Authorization: Bearer <accessToken>
 ```
 
-接口契约：
-
-[前端认证接口契约.md](/Users/fecym/Code/Project/hark-app/docs/前端认证接口契约.md)
+接口契约见上方“当前前端契约与规范”。
 
 ## 全局异常处理
 

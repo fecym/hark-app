@@ -7,9 +7,7 @@ import {
 } from '../services/token'
 import type {
   AuthUser,
-  ChangePasswordInput,
   LoginInput,
-  ProfileUpdateInput,
   RegisterInput,
 } from '../types/auth'
 
@@ -111,14 +109,8 @@ export const useAuthStore = defineStore('auth', {
       this.loading = false
     },
 
-    async updateProfile(payload: ProfileUpdateInput, id: string) {
-      const updateRes = await authApi.updateProfile(payload, id)
-      if (!updateRes) return
-      await this.getUser()
-    },
-
-    async changePassword(payload: ChangePasswordInput) {
-      await authApi.changePassword(payload)
+    setUser(user: AuthUser) {
+      this.user = user
     },
   },
 })

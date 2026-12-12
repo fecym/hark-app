@@ -23,21 +23,29 @@ export interface Persona {
 }
 
 export interface Assistant {
+  id?: string
   key: AssistantKey
   name: string
   shortName: string
   description: string
   greeting: string
-  systemHint: string
+  systemHint?: string
+  defaultAiName?: string
+  defaultUserName?: string
   defaultToneKey: string
+  defaultToneText?: string
   defaultMaxReplyLen: number
+  version?: number
 }
 
 export interface ToneTemplate {
+  id: string
   key: string
   name: string
   description: string
-  builtin?: boolean
+  isBuiltin: boolean
+  isActive?: boolean
+  sortOrder?: number
 }
 
 export interface Conversation {

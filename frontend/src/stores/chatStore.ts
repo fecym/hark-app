@@ -9,6 +9,7 @@ import {
 import { makeTitle } from '../lib/format'
 import { generateMockReply } from '../lib/mockReplies'
 import type {
+  Assistant,
   AssistantKey,
   ChatMessage,
   Conversation,
@@ -16,7 +17,6 @@ import type {
   GameType,
   Persona,
   StreamingState,
-  ToneTemplate,
 } from '../types/chat'
 
 const STORAGE_KEY = 'harkChatStore'
@@ -26,7 +26,6 @@ let streamTimer: number | null = null
 export interface ChatState {
   conversations: Conversation[]
   currentId: string | null
-  customTones: ToneTemplate[]
   streaming: StreamingState | null
   sidebarOpen: boolean
   configOpen: boolean
@@ -36,7 +35,6 @@ interface PersistedChatState {
   version: number
   conversations: Conversation[]
   currentId: string | null
-  customTones: ToneTemplate[]
 }
 
 function createId(prefix: string): string {
@@ -46,14 +44,14 @@ function createId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(16).slice(2)}`
 }
 
-function buildPersona(assistantKey: AssistantKey): Persona {
-  const assistant = getAssistant(assistantKey)
+function buildPersona(assistantKey: AssistantKey, preset?: Assistant): Persona {
+  const assistant = preset ?? getAssistant(assistantKey)
   const tone = findTone(assistant.defaultToneKey, BUILTIN_TONES) ?? BUILTIN_TONES[0]
   return {
-    aiName: '小记',
-    userName: '你',
+    aiName: assistant.defaultAiName ?? '小记',
+    userName: assistant.defaultUserName ?? '你',
     toneKey: tone.key,
-    toneText: tone.description,
+    toneText: assistant.defaultToneText ?? tone.description,
     maxReplyLen: assistant.defaultMaxReplyLen,
   }
 }
@@ -110,7 +108,6 @@ function createInitialState(): ChatState {
   return {
     conversations,
     currentId: conversations[0]?.id ?? null,
-    customTones: [],
     streaming: null,
     sidebarOpen: false,
     configOpen: false,
@@ -119,7 +116,7 @@ function createInitialState(): ChatState {
 
 function loadPersistedState(): Pick<
   ChatState,
-  'conversations' | 'currentId' | 'customTones'
+  'conversations' | 'currentId'
 > | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -131,7 +128,6 @@ function loadPersistedState(): Pick<
     return {
       conversations: saved.conversations,
       currentId: saved.currentId,
-      customTones: Array.isArray(saved.customTones) ? saved.customTones : [],
     }
   } catch {
     return null
@@ -144,7 +140,6 @@ export function persistChatState(state: ChatState): void {
       version: STORAGE_VERSION,
       conversations: state.conversations,
       currentId: state.currentId,
-      customTones: state.customTones,
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
   } catch {
@@ -219,15 +214,15 @@ export const useChatStore = defineStore('chat', {
       this.configOpen = false
     },
 
-    createConversation(assistantKey: AssistantKey): string {
-      const assistant = getAssistant(assistantKey)
+    createConversation(assistantKey: AssistantKey, preset?: Assistant): string {
+      const assistant = preset ?? getAssistant(assistantKey)
       const id = createId('conv')
       const now = Date.now()
       const conversation: Conversation = {
         id,
         title: assistant.name,
         assistantKey,
-        persona: buildPersona(assistantKey),
+        persona: buildPersona(assistantKey, assistant),
         messages: [createMessage('assistant', assistant.greeting)],
         game: null,
         createdAt: now,
@@ -252,37 +247,6 @@ export const useChatStore = defineStore('chat', {
           persona: { ...item.persona, ...patch },
         }),
       )
-    },
-
-    applyTone(key: string) {
-      const conversation = this.currentConversation
-      if (!conversation) return
-      const tone = findTone(key, this.customTones)
-      if (!tone) return
-      this.updatePersona({
-        toneKey: tone.key,
-        toneText: tone.description,
-      })
-    },
-
-    saveCustomTone(tone: ToneTemplate) {
-      const exists = this.customTones.some((item) => item.key === tone.key)
-      this.customTones = exists
-        ? this.customTones.map((item) => (item.key === tone.key ? tone : item))
-        : [...this.customTones, tone]
-
-      const conversation = this.currentConversation
-      if (conversation?.persona.toneKey === tone.key) {
-        this.updatePersona({ toneText: tone.description })
-      }
-    },
-
-    deleteCustomTone(key: string) {
-      this.customTones = this.customTones.filter((tone) => tone.key !== key)
-      const conversation = this.currentConversation
-      if (conversation?.persona.toneKey === key) {
-        this.updatePersona({ toneKey: '' })
-      }
     },
 
     streamAssistantMessage(conversationId: string, fullText: string) {

@@ -9,12 +9,14 @@ import ConfigPanel from '../components/ConfigPanel.vue'
 import ConversationSidebar from '../components/ConversationSidebar.vue'
 import GameBar from '../components/GameBar.vue'
 import MessageList from '../components/MessageList.vue'
+import { useCatalog } from '../composables/useCatalog'
 import { useChatStore } from '../stores/chatStore'
 import type { AssistantKey } from '../types/chat'
 
 const route = useRoute()
 const router = useRouter()
 const store = useChatStore()
+const catalog = useCatalog()
 const pickerOpen = ref(false)
 const conversation = computed(() => store.currentConversation)
 
@@ -33,7 +35,8 @@ watch(
 )
 
 function pickAssistant(key: AssistantKey) {
-  const id = store.createConversation(key)
+  const preset = catalog.assistants.find((assistant) => assistant.key === key)
+  const id = store.createConversation(key, preset)
   pickerOpen.value = false
   void router.push(`/c/${id}`)
 }

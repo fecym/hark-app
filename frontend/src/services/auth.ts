@@ -33,8 +33,8 @@ export const authApi = {
     })
   },
 
-  updateProfile(payload: ProfileUpdateInput, id: string): Promise<AuthUser> {
-    return apiFetch<AuthUser>('/users/' + id, {
+  updateProfile(payload: ProfileUpdateInput, userId: string): Promise<AuthUser> {
+    return apiFetch<AuthUser>(`/users/${userId}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     })
@@ -42,7 +42,7 @@ export const authApi = {
 
   changePassword(payload: ChangePasswordInput): Promise<null> {
     return apiFetch<null>('/auth/change-password', {
-      method: 'PUT',
+      method: 'POST',
       body: JSON.stringify(payload),
     })
   },

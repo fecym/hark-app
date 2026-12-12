@@ -28,7 +28,8 @@ export interface RegisterInput {
 }
 
 export interface ProfileUpdateInput {
-  displayName: string
+  displayName?: string
+  phone?: string | null
 }
 
 export interface ChangePasswordInput {

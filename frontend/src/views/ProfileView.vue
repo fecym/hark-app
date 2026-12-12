@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
   ArrowLeft,
@@ -12,14 +12,27 @@ import {
   MessageCircleHeart,
   Save,
   ShieldCheck,
+  Smartphone,
   UserRound,
 } from '@lucide/vue'
+import { authApi } from '../services/auth'
 import { ApiError } from '../services/http'
 import { useAuthStore } from '../stores/authStore'
 
 const router = useRouter()
 const auth = useAuthStore()
 const user = computed(() => auth.user)
+const displayName = ref('')
+const phone = ref('')
+
+watch(
+  user,
+  (value) => {
+    displayName.value = value?.displayName ?? ''
+    phone.value = value?.phone ?? ''
+  },
+  { immediate: true },
+)
 
 const profileMessage = ref('')
 const profileError = ref('')
@@ -52,15 +65,25 @@ const joinedAt = computed(() => {
 async function saveProfile() {
   profileMessage.value = ''
   profileError.value = ''
-  const name = user.value?.displayName?.trim() || ''
+  const name = displayName.value.trim()
   if (!name) {
     profileError.value = '昵称不能为空'
     return
   }
 
+  if (phone.value.trim() && !/^1[3-9]\d{9}$/.test(phone.value.trim())) {
+    profileError.value = '请输入正确的 11 位手机号'
+    return
+  }
+
   savingProfile.value = true
   try {
-    await auth.updateProfile({ displayName: name }, user.value?.id || '')
+    if (!user.value) return
+    await authApi.updateProfile({
+      displayName: name,
+      phone: phone.value.trim() || null,
+    }, user.value.id)
+    await auth.getUser()
     profileMessage.value = '个人信息已保存'
   } catch (error) {
     profileError.value =
@@ -89,7 +112,7 @@ async function changePassword() {
 
   savingPassword.value = true
   try {
-    await auth.changePassword({
+    await authApi.changePassword({
       oldPassword: passwordForm.oldPassword,
       newPassword: passwordForm.newPassword,
     })
@@ -152,7 +175,7 @@ async function logout() {
                 {{ avatarInitial }}
               </div>
               <h2 class="mt-4 text-base font-semibold text-stone-800">{{ user.displayName }}</h2>
-              <p class="mt-1 text-xs text-stone-400">小记用户</p>
+              <p class="mt-1 text-xs text-stone-400">Hark 用户</p>
             </div>
 
             <div class="mt-6 space-y-3 border-t border-stone-100 pt-5 text-[11px] text-stone-500">
@@ -199,7 +222,7 @@ async function logout() {
               <label class="field-label">
                 昵称
                 <input
-                  v-model="user.displayName"
+                  v-model="displayName"
                   type="text"
                   maxlength="50"
                   class="field-input"
@@ -209,6 +232,23 @@ async function logout() {
               <label class="field-label">
                 邮箱
                 <input :value="user.email" type="email" disabled class="field-input bg-stone-50 text-stone-400" />
+              </label>
+              <label class="field-label sm:col-span-2">
+                手机号
+                <span class="relative mt-1.5 block">
+                  <Smartphone :size="14" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-300" />
+                  <input
+                    v-model="phone"
+                    type="tel"
+                    maxlength="13"
+                    autocomplete="tel"
+                    class="field-input !mt-0 !pl-9"
+                    placeholder="未绑定，留空保存可解绑"
+                  />
+                </span>
+                <span class="mt-1 block text-[10px] font-normal text-stone-400">
+                  当前版本直接保存手机号，不做短信验证。
+                </span>
               </label>
             </div>
 
@@ -306,5 +346,6 @@ async function logout() {
         正在读取用户信息…
       </div>
     </main>
+
   </div>
 </template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ChevronRight, LoaderCircle, LogIn, LogOut, UserRound, UserPlus } from '@lucide/vue'
+import { ChevronRight, LoaderCircle, LogIn, LogOut, Settings, UserRound, UserPlus } from '@lucide/vue'
 import { useAuthStore } from '../stores/authStore'
 
 const router = useRouter()
@@ -47,6 +47,14 @@ async function logout() {
           </span>
         </span>
         <ChevronRight :size="13" class="text-stone-300 group-hover:text-blue-400" />
+      </RouterLink>
+      <RouterLink
+        to="/settings"
+        class="grid size-7 shrink-0 place-items-center rounded-lg text-stone-400 transition hover:bg-stone-100 hover:text-stone-600"
+        aria-label="打开配置中心"
+        title="配置中心"
+      >
+        <Settings :size="14" />
       </RouterLink>
       <button
         type="button"

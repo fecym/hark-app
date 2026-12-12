@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Menu, SlidersHorizontal } from '@lucide/vue'
+import { RouterLink } from 'vue-router'
+import { Menu, Settings, SlidersHorizontal } from '@lucide/vue'
 import { getAssistant } from '../data/assistants'
 import type { Conversation } from '../types/chat'
 
@@ -46,10 +47,19 @@ const assistant = computed(() =>
       </p>
     </div>
 
+    <RouterLink
+      to="/settings"
+      class="icon-button"
+      aria-label="打开配置中心"
+      title="配置中心"
+    >
+      <Settings :size="18" />
+    </RouterLink>
     <button
       type="button"
       class="icon-button xl:hidden"
       aria-label="打开 AI 配置"
+      title="会话 AI 配置"
       @click="emit('openConfig')"
     >
       <SlidersHorizontal :size="18" />

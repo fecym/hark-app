@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { Gamepad2, Pencil, Plus, Sparkles, Trash2, X } from '@lucide/vue'
-import { BUILTIN_TONES } from '../data/tones'
 import { GAME_DEFINITIONS } from '../data/games'
+import { useCatalog } from '../composables/useCatalog'
 import { useChatStore } from '../stores/chatStore'
 import type { Conversation, GameType, ToneTemplate } from '../types/chat'
 import ToneEditor from './ToneEditor.vue'
@@ -16,8 +16,14 @@ const emit = defineEmits<{
 }>()
 
 const store = useChatStore()
+const catalog = useCatalog()
 const toneEditorOpen = ref(false)
 const editingTone = ref<ToneTemplate | null>(null)
+const deleteError = ref('')
+
+onMounted(() => {
+  void catalog.loadTones()
+})
 
 const GAME_ENTRIES = Object.entries(GAME_DEFINITIONS) as Array<
   [GameType, (typeof GAME_DEFINITIONS)[GameType]]
@@ -33,9 +39,24 @@ function openEditTone(tone: ToneTemplate) {
   toneEditorOpen.value = true
 }
 
-function deleteTone(tone: ToneTemplate) {
+async function deleteTone(tone: ToneTemplate) {
   if (!window.confirm(`删除模板「${tone.name}」？`)) return
-  store.deleteCustomTone(tone.key)
+  deleteError.value = ''
+  try {
+    await catalog.deleteTone(tone.id)
+    if (props.conversation.persona.toneKey === tone.key) {
+      store.updatePersona({ toneKey: '' })
+    }
+  } catch (error) {
+    deleteError.value = error instanceof Error ? error.message : '删除失败'
+  }
+}
+
+function applyTone(tone: ToneTemplate) {
+  store.updatePersona({
+    toneKey: tone.key,
+    toneText: tone.description,
+  })
 }
 
 function onAiNameInput(event: Event) {
@@ -108,21 +129,21 @@ function onMaxReplyInput(event: Event) {
           <span class="field-label !mb-0">语气风格</span>
           <span class="flex items-center gap-1 text-[10px] text-stone-400">
             <Sparkles :size="11" />
-            自动保存
+            {{ catalog.tonesLoading ? '同步中…' : '账号同步' }}
           </span>
         </div>
 
         <p class="mt-3 text-[10px] font-medium uppercase tracking-wider text-stone-400">内置</p>
         <div class="mt-2 flex flex-wrap gap-1.5">
           <button
-            v-for="tone in BUILTIN_TONES"
+            v-for="tone in catalog.builtinTones"
             :key="tone.key"
             type="button"
             :class="[
               'tone-chip',
               conversation.persona.toneKey === tone.key ? 'tone-chip-active' : '',
             ]"
-            @click="store.applyTone(tone.key)"
+            @click="applyTone(tone)"
           >
             {{ tone.name }}
           </button>
@@ -142,12 +163,19 @@ function onMaxReplyInput(event: Event) {
           </button>
         </div>
 
+        <p v-if="catalog.tonesError" class="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-[10px] leading-5 text-amber-700">
+          {{ catalog.tonesError }}
+        </p>
+        <p v-if="deleteError" class="mt-2 rounded-lg bg-red-50 px-2.5 py-2 text-[10px] text-red-600">
+          {{ deleteError }}
+        </p>
+
         <div class="mt-2 flex flex-wrap gap-1.5">
-          <p v-if="store.customTones.length === 0" class="py-1 text-[11px] text-stone-400">
+          <p v-if="catalog.customTones.length === 0" class="py-1 text-[11px] text-stone-400">
             还没保存过自己的语气
           </p>
           <div
-            v-for="tone in store.customTones"
+            v-for="tone in catalog.customTones"
             :key="tone.key"
             :class="[
               'group flex items-center rounded-full border transition',
@@ -159,7 +187,7 @@ function onMaxReplyInput(event: Event) {
             <button
               type="button"
               class="py-1.5 pl-3 pr-1 text-xs"
-              @click="store.applyTone(tone.key)"
+              @click="applyTone(tone)"
             >
               {{ tone.name }}
             </button>

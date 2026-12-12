@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { BUILTIN_TONES } from '../data/tones'
-import { useChatStore } from '../stores/chatStore'
+import { LoaderCircle } from '@lucide/vue'
+import { useCatalog } from '../composables/useCatalog'
 import type { ToneTemplate } from '../types/chat'
 import Modal from './Modal.vue'
 
@@ -14,13 +14,14 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const store = useChatStore()
+const catalog = useCatalog()
 const name = ref('')
 const description = ref('')
 const error = ref('')
+const saving = ref(false)
 
 const title = computed(() => (props.tone ? '编辑语气模板' : '新建语气模板'))
-const allTones = computed(() => [...BUILTIN_TONES, ...store.customTones])
+const allTones = computed(() => catalog.allTones)
 
 watch(
   () => [props.open, props.tone] as const,
@@ -32,7 +33,7 @@ watch(
   },
 )
 
-function saveTone() {
+async function saveTone() {
   const nextName = name.value.trim()
   const nextDescription = description.value.trim()
 
@@ -50,19 +51,28 @@ function saveTone() {
   }
 
   const duplicated = allTones.value.some(
-    (item) => item.key !== props.tone?.key && item.name === nextName,
+    (item) => item.id !== props.tone?.id && item.name === nextName,
   )
   if (duplicated) {
     error.value = '已有同名模板'
     return
   }
 
-  store.saveCustomTone({
-    key: props.tone?.key ?? `customTone${Date.now()}`,
-    name: nextName,
-    description: nextDescription,
-  })
-  emit('close')
+  saving.value = true
+  error.value = ''
+  try {
+    const payload = { name: nextName, description: nextDescription }
+    if (props.tone) {
+      await catalog.updateTone(props.tone.id, payload)
+    } else {
+      await catalog.createTone(payload)
+    }
+    emit('close')
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '保存模板失败'
+  } finally {
+    saving.value = false
+  }
 }
 </script>
 
@@ -70,7 +80,7 @@ function saveTone() {
   <Modal
     :open="open"
     :title="title"
-    description="模板保存在当前浏览器；接入后端后可切换为账号级同步。"
+    description="模板保存到账号，换设备后仍然可以使用。"
     @close="emit('close')"
   >
     <div class="space-y-4">
@@ -96,8 +106,13 @@ function saveTone() {
       </label>
       <p class="min-h-4 text-xs text-red-500">{{ error }}</p>
       <div class="flex justify-end gap-2">
-        <button type="button" class="button-secondary" @click="emit('close')">取消</button>
-        <button type="button" class="button-primary" @click="saveTone">保存模板</button>
+        <button type="button" class="button-secondary" :disabled="saving" @click="emit('close')">
+          取消
+        </button>
+        <button type="button" class="button-primary flex items-center gap-1.5" :disabled="saving" @click="saveTone">
+          <LoaderCircle v-if="saving" :size="13" class="animate-spin" />
+          {{ saving ? '保存中…' : '保存模板' }}
+        </button>
       </div>
     </div>
   </Modal>

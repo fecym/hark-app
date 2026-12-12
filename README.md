@@ -5,7 +5,7 @@ AI 情绪陪伴聊天应用，前后端在同一个仓库：
 - 前端：Vue 3 + TypeScript + Vite + Tailwind CSS + Pinia
 - 后端：Python + FastAPI + Pydantic + SQLAlchemy + Alembic
 - 认证：统一响应格式 + JWT Bearer Token（部分接口仍在完善）
-- 数据库：SQLite / MySQL，结构由 Alembic 管理
+- 数据库：PostgreSQL（也支持 SQLite / MySQL），结构由 Alembic 管理
 
 ## 目录
 
@@ -176,6 +176,12 @@ HTTP、参数校验、数据完整性、SQLAlchemy 和未捕获异常统一返�
 项目文档总览：
 
 [文档索引](/Users/fecym/Code/Project/hark-app/docs/文档索引.md)
+
+当前核心设计文档：
+
+[业务需求与接口设计.md](/Users/fecym/Code/Project/hark-app/docs/业务需求与接口设计.md)
+
+[开发顺序与计划.md](/Users/fecym/Code/Project/hark-app/docs/开发顺序与计划.md)
 
 ## 测试
 

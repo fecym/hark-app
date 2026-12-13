@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +17,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./hark.db"
     cors_origins: list[str] = ["http://localhost:5173"]
     secret_key: str = "dev-secret-change-me"
+    # 第三方模型 API Key 的加密密钥，必须与 JWT SECRET_KEY 分开。
+    llm_api_key_encryption_key: SecretStr = SecretStr("")
     access_token_expire_days: int = 1
 
     @property

@@ -15,6 +15,10 @@ TEST_DATABASE_URL = f"sqlite+aiosqlite:///{TEST_DB_PATH}"
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["DEBUG"] = "false"
 os.environ["APP_ENV"] = "test"
+# 测试专用 Fernet key，避免测试依赖开发者本地 .env。
+os.environ["LLM_API_KEY_ENCRYPTION_KEY"] = (
+    "rO9ADvljhysrAbj1bPQJxeIOmtdl9lRAwKqkKDOC598="
+)
 
 
 @pytest.fixture(scope="session", autouse=True)

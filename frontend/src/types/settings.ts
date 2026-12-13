@@ -26,9 +26,3 @@ export interface LlmProfileInput {
   maxOutputTokens: number
   isActive: boolean
 }
-
-export interface LlmProfileTestResult {
-  success: boolean
-  message: string
-  latencyMs?: number
-}

@@ -4,6 +4,7 @@
 GameSession 的顺序继续添加。
 """
 
+from app.models.llm_profiles import LLMProfile
 from app.models.user import User
 
-__all__ = ["User"]
+__all__ = ["LLMProfile", "User"]

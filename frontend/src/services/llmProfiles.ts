@@ -1,13 +1,9 @@
-import type {
-  LlmProfile,
-  LlmProfileInput,
-  LlmProfileTestResult,
-} from '../types/settings'
+import type { LlmProfile, LlmProfileInput } from '../types/settings'
 import { apiFetch } from './http'
 
 export const llmProfilesApi = {
-  list(): Promise<LlmProfile[]> {
-    return apiFetch<LlmProfile[]>('/llm-profiles')
+  getDefault(): Promise<LlmProfile | null> {
+    return apiFetch<LlmProfile | null>('/llm-profiles/get-default')
   },
 
   create(payload: LlmProfileInput): Promise<LlmProfile> {
@@ -32,12 +28,6 @@ export const llmProfilesApi = {
 
   setDefault(id: string): Promise<LlmProfile> {
     return apiFetch<LlmProfile>(`/llm-profiles/${id}/set-default`, {
-      method: 'POST',
-    })
-  },
-
-  test(id: string): Promise<LlmProfileTestResult> {
-    return apiFetch<LlmProfileTestResult>(`/llm-profiles/${id}/test`, {
       method: 'POST',
     })
   },

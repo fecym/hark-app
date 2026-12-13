@@ -15,7 +15,6 @@ import {
   Sparkles,
   Trash2,
   UserRound,
-  Wifi,
 } from '@lucide/vue'
 import { useCatalog } from '../composables/useCatalog'
 import { useLlmProfiles } from '../composables/useLlmProfiles'
@@ -107,6 +106,7 @@ function resetProfileForm() {
 }
 
 function openCreateProfile() {
+  if (llm.profile) return
   resetProfileForm()
   showProfileForm.value = true
 }
@@ -128,14 +128,27 @@ function openEditProfile(profile: LlmProfile) {
 }
 
 async function saveProfile() {
-  const payload: LlmProfileInput = { ...profileForm }
+  const payload: LlmProfileInput = { ...profileForm, isActive: true }
   if (!payload.apiKey) delete payload.apiKey
   try {
     if (editingProfileId.value) {
-      await llm.update(editingProfileId.value, payload)
+      await llm.update(payload)
     } else {
       await llm.create(payload)
     }
+    showProfileForm.value = false
+    resetProfileForm()
+  } catch {
+    // useLlmProfiles 已设置错误信息
+  }
+}
+
+async function deleteProfile() {
+  if (!llm.profile) return
+  if (!window.confirm(`删除模型配置「${llm.profile.name}」？`)) return
+
+  try {
+    await llm.remove()
     showProfileForm.value = false
     resetProfileForm()
   } catch {
@@ -297,11 +310,11 @@ async function saveProfile() {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-base font-semibold text-stone-800">全局模型配置</h2>
-            <p class="mt-1 text-[11px] text-stone-400">所有登录用户共享当前默认模型。API Key 只保存加密值，不会回显。</p>
+            <p class="mt-1 text-[11px] text-stone-400">当前版本只维护一份默认模型配置。API Key 只保存加密值，不会回显。</p>
           </div>
-          <button type="button" class="button-primary flex items-center gap-1.5" @click="openCreateProfile">
+          <button v-if="!llm.loading && !llm.profile && !showProfileForm" type="button" class="button-primary flex items-center gap-1.5" @click="openCreateProfile">
             <Plus :size="14" />
-            新增配置
+            添加配置
           </button>
         </div>
 
@@ -312,7 +325,7 @@ async function saveProfile() {
         </p>
 
         <div v-if="showProfileForm" class="mt-4 rounded-2xl border border-blue-200 bg-white p-5 shadow-sm">
-          <h3 class="text-sm font-semibold text-stone-800">{{ editingProfileId ? '编辑模型配置' : '新增模型配置' }}</h3>
+          <h3 class="text-sm font-semibold text-stone-800">{{ editingProfileId ? '编辑模型配置' : '添加模型配置' }}</h3>
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
             <label class="field-label">名称<input v-model="profileForm.name" class="field-input" placeholder="例如：默认模型" /></label>
             <label class="field-label">Provider<input v-model="profileForm.provider" class="field-input" placeholder="openai_compatible" /></label>
@@ -325,7 +338,6 @@ async function saveProfile() {
             <label class="field-label">超时秒数<input v-model.number="profileForm.timeoutSeconds" type="number" class="field-input" /></label>
             <label class="field-label">Temperature<input v-model.number="profileForm.temperature" type="number" step="0.1" class="field-input" /></label>
             <label class="field-label">最大输出 tokens<input v-model.number="profileForm.maxOutputTokens" type="number" class="field-input" /></label>
-            <label class="flex items-center gap-2 pt-6 text-xs text-stone-500"><input v-model="profileForm.isActive" type="checkbox" />启用该配置</label>
           </div>
           <div class="mt-5 flex justify-end gap-2">
             <button type="button" class="button-secondary" :disabled="llm.saving" @click="showProfileForm = false">取消</button>
@@ -340,44 +352,31 @@ async function saveProfile() {
         <div v-if="llm.loading" class="mt-4 flex items-center gap-2 text-xs text-stone-400">
           <LoaderCircle :size="14" class="animate-spin" /> 正在加载模型配置…
         </div>
-        <div v-else-if="llm.profiles.length === 0" class="mt-4 rounded-2xl border border-dashed border-stone-200 bg-white p-8 text-center text-xs leading-6 text-stone-400">
-          还没有模型配置。新增一个默认配置后，聊天才能调用真实模型。
+        <div v-else-if="!llm.profile" class="mt-4 rounded-2xl border border-dashed border-stone-200 bg-white p-8 text-center text-xs leading-6 text-stone-400">
+          还没有默认模型配置。添加配置后会自动启用并设为默认。
         </div>
-        <div v-else class="mt-4 space-y-3">
-          <article v-for="profile in llm.profiles" :key="profile.id" class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-            <div class="flex flex-wrap items-start gap-3">
-              <span class="grid size-10 place-items-center rounded-xl bg-stone-100 text-stone-500"><Cpu :size="18" /></span>
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <h3 class="text-sm font-semibold text-stone-800">{{ profile.name }}</h3>
-                  <span v-if="profile.isDefault" class="rounded-full bg-blue-50 px-2 py-0.5 text-[9px] font-medium text-blue-600">默认</span>
-                  <span :class="['rounded-full px-2 py-0.5 text-[9px]', profile.isActive ? 'bg-emerald-50 text-emerald-600' : 'bg-stone-100 text-stone-400']">
-                    {{ profile.isActive ? '启用' : '停用' }}
-                  </span>
-                </div>
-                <p class="mt-1 truncate text-[11px] text-stone-400">{{ profile.baseUrl }}</p>
-                <p class="mt-1 text-[11px] text-stone-500">{{ profile.provider }} · {{ profile.model }}</p>
-                <p class="mt-1 flex items-center gap-1 text-[10px] text-stone-400">
-                  <KeyRound :size="11" />
-                  {{ profile.hasApiKey ? `API Key ****${profile.apiKeyLast4 || ''}` : '未配置 API Key' }}
-                </p>
-                <p v-if="llm.testResults[profile.id]" :class="['mt-2 text-[10px]', llm.testResults[profile.id].success ? 'text-emerald-600' : 'text-red-500']">
-                  {{ llm.testResults[profile.id].message }}
-                </p>
+        <article v-else class="mt-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+          <div class="flex flex-wrap items-start gap-3">
+            <span class="grid size-10 place-items-center rounded-xl bg-stone-100 text-stone-500"><Cpu :size="18" /></span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-sm font-semibold text-stone-800">{{ llm.profile.name }}</h3>
+                <span class="rounded-full bg-blue-50 px-2 py-0.5 text-[9px] font-medium text-blue-600">默认配置</span>
+                <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] text-emerald-600">已启用</span>
               </div>
-              <div class="flex flex-wrap items-center gap-1">
-                <button v-if="!profile.isDefault" type="button" class="text-[10px] text-blue-600 hover:text-blue-700" @click="llm.setDefault(profile.id)">设为默认</button>
-                <button type="button" class="flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] text-stone-500 hover:bg-stone-50" :disabled="llm.testingId === profile.id" @click="llm.test(profile.id)">
-                  <LoaderCircle v-if="llm.testingId === profile.id" :size="11" class="animate-spin" />
-                  <Wifi v-else :size="11" />
-                  测试
-                </button>
-                <button type="button" class="icon-button" aria-label="编辑" @click="openEditProfile(profile)"><Pencil :size="13" /></button>
-                <button type="button" class="icon-button hover:!text-red-500" aria-label="停用" @click="llm.remove(profile.id)"><Trash2 :size="13" /></button>
-              </div>
+              <p class="mt-1 truncate text-[11px] text-stone-400">{{ llm.profile.baseUrl }}</p>
+              <p class="mt-1 text-[11px] text-stone-500">{{ llm.profile.provider }} · {{ llm.profile.model }}</p>
+              <p class="mt-1 flex items-center gap-1 text-[10px] text-stone-400">
+                <KeyRound :size="11" />
+                {{ llm.profile.hasApiKey ? `API Key ****${llm.profile.apiKeyLast4 || ''}` : '未配置 API Key' }}
+              </p>
             </div>
-          </article>
-        </div>
+            <div class="flex flex-wrap items-center gap-1">
+              <button type="button" class="icon-button" aria-label="编辑" @click="openEditProfile(llm.profile)"><Pencil :size="13" /></button>
+              <button type="button" class="icon-button hover:!text-red-500" aria-label="删除" @click="deleteProfile"><Trash2 :size="13" /></button>
+            </div>
+          </div>
+        </article>
       </section>
     </main>
 

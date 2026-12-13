@@ -1,25 +1,19 @@
 import { reactive, ref } from 'vue'
 import { llmProfilesApi } from '../services/llmProfiles'
-import type {
-  LlmProfile,
-  LlmProfileInput,
-  LlmProfileTestResult,
-} from '../types/settings'
+import type { LlmProfile, LlmProfileInput } from '../types/settings'
 
 export function useLlmProfiles() {
-  const profiles = ref<LlmProfile[]>([])
+  const profile = ref<LlmProfile | null>(null)
   const loading = ref(false)
   const saving = ref(false)
-  const testingId = ref<string | null>(null)
   const error = ref('')
   const message = ref('')
-  const testResults = ref<Record<string, LlmProfileTestResult>>({})
 
   async function load() {
     loading.value = true
     error.value = ''
     try {
-      profiles.value = await llmProfilesApi.list()
+      profile.value = await llmProfilesApi.getDefault()
     } catch (err) {
       error.value = err instanceof Error ? err.message : '模型配置加载失败'
     } finally {
@@ -32,10 +26,13 @@ export function useLlmProfiles() {
     error.value = ''
     message.value = ''
     try {
-      const profile = await llmProfilesApi.create(payload)
-      profiles.value = [profile, ...profiles.value]
-      message.value = '模型配置已创建'
-      return profile
+      const created = await llmProfilesApi.create({
+        ...payload,
+        isActive: true,
+      })
+      profile.value = await llmProfilesApi.setDefault(created.id)
+      message.value = '模型配置已创建并设为默认'
+      return profile.value
     } catch (err) {
       error.value = err instanceof Error ? err.message : '创建模型配置失败'
       throw err
@@ -44,15 +41,21 @@ export function useLlmProfiles() {
     }
   }
 
-  async function update(id: string, payload: Partial<LlmProfileInput>) {
+  async function update(payload: Partial<LlmProfileInput>) {
+    if (!profile.value) {
+      throw new Error('当前没有可更新的模型配置')
+    }
+
     saving.value = true
     error.value = ''
     message.value = ''
     try {
-      const profile = await llmProfilesApi.update(id, payload)
-      profiles.value = profiles.value.map((item) => (item.id === id ? profile : item))
+      profile.value = await llmProfilesApi.update(profile.value.id, {
+        ...payload,
+        isActive: true,
+      })
       message.value = '模型配置已更新'
-      return profile
+      return profile.value
     } catch (err) {
       error.value = err instanceof Error ? err.message : '更新模型配置失败'
       throw err
@@ -61,63 +64,30 @@ export function useLlmProfiles() {
     }
   }
 
-  async function remove(id: string) {
+  async function remove() {
+    if (!profile.value) return
+
     error.value = ''
     message.value = ''
     try {
-      await llmProfilesApi.remove(id)
-      profiles.value = profiles.value.filter((item) => item.id !== id)
-      message.value = '模型配置已停用'
+      await llmProfilesApi.remove(profile.value.id)
+      profile.value = null
+      message.value = '模型配置已删除'
     } catch (err) {
-      error.value = err instanceof Error ? err.message : '停用模型配置失败'
+      error.value = err instanceof Error ? err.message : '删除模型配置失败'
       throw err
-    }
-  }
-
-  async function setDefault(id: string) {
-    error.value = ''
-    message.value = ''
-    try {
-      await llmProfilesApi.setDefault(id)
-      profiles.value = profiles.value.map((item) => ({
-        ...item,
-        isDefault: item.id === id,
-      }))
-      message.value = '默认模型已切换'
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : '设置默认模型失败'
-      throw err
-    }
-  }
-
-  async function test(id: string) {
-    testingId.value = id
-    error.value = ''
-    try {
-      testResults.value[id] = await llmProfilesApi.test(id)
-    } catch (err) {
-      testResults.value[id] = {
-        success: false,
-        message: err instanceof Error ? err.message : '连接测试失败',
-      }
-    } finally {
-      testingId.value = null
     }
   }
 
   return reactive({
-    profiles,
+    profile,
     loading,
     saving,
-    testingId,
     error,
     message,
-    testResults,
     load,
     create,
     update,
     remove,
-    setDefault,
-    test,
   })
 }

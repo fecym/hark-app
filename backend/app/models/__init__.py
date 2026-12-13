@@ -4,9 +4,11 @@
 GameSession 的顺序继续添加。
 """
 
+from app.models.ai_configs import AiConfigs
 from app.models.assistant_presets import AssistantPreset
 from app.models.llm_profiles import LLMProfile
 from app.models.tone import ToneTemplate
 from app.models.user import User
+from app.models.conversation import Conversation
 
-__all__ = ["AssistantPreset", "LLMProfile", "ToneTemplate", "User"]
+__all__ = ['Conversation', 'AiConfigs', 'AssistantPreset', 'LLMProfile', 'ToneTemplate', 'User']

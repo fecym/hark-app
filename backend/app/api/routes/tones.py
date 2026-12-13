@@ -1,22 +1,67 @@
-from fastapi import APIRouter, HTTPException, status
+"""语气模板接口。"""
 
-from app.data.tones import TONES
-from app.schemas.tone import ToneCreate, ToneOut
+from uuid import UUID
 
-router = APIRouter()
+from fastapi import APIRouter, Depends, status
+
+from app.api.deps import ToneServiceDep
+from app.models.tone import ToneTemplate
+from app.schemas.tone import ToneOut, ToneWriteInput
+from app.utils.auth import CurrentUserDep, get_current_user
+from app.utils.response import success_response
+
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
-@router.get("", response_model=list[ToneOut])
-async def list_tones() -> list[ToneOut]:
-    """返回内置语气模板。自定义模板需要数据库和用户认证。"""
-    return [ToneOut(**tone, builtin=True) for tone in TONES]
+def _tone_out(tone: ToneTemplate) -> ToneOut:
+    return ToneOut.model_validate(tone)
 
 
-@router.post("", response_model=ToneOut, status_code=status.HTTP_201_CREATED)
-async def create_tone(payload: ToneCreate) -> ToneOut:
-    """TODO：写入当前用户的自定义模板。"""
-    _ = payload
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="练习任务：创建 tone_templates 模型和 repository。",
+@router.get("")
+async def list_tones(
+    service: ToneServiceDep,
+    current_user: CurrentUserDep,
+):
+    tones = await service.list_tones(current_user.id)
+    return success_response(
+        data=[_tone_out(tone) for tone in tones],
+        message="获取语气模板成功",
     )
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_tone(
+    payload: ToneWriteInput,
+    service: ToneServiceDep,
+    current_user: CurrentUserDep,
+):
+    tone = await service.create_tone(payload, current_user.id)
+    return success_response(
+        data=_tone_out(tone),
+        message="创建语气模板成功",
+        status_code=status.HTTP_201_CREATED,
+    )
+
+
+@router.patch("/{tone_id}")
+async def update_tone(
+    tone_id: UUID,
+    payload: ToneWriteInput,
+    service: ToneServiceDep,
+    current_user: CurrentUserDep,
+):
+    tone = await service.update_tone(tone_id, payload, current_user.id)
+    return success_response(
+        data=_tone_out(tone),
+        message="修改语气模板成功",
+    )
+
+
+@router.delete("/{tone_id}")
+async def delete_tone(
+    tone_id: UUID,
+    service: ToneServiceDep,
+    current_user: CurrentUserDep,
+):
+    await service.delete_tone(tone_id, current_user.id)
+    return success_response(message="删除语气模板成功")

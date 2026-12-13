@@ -9,6 +9,8 @@ cd backend
 cp .env.example .env
 uv sync
 uv run alembic upgrade head
+uv run python -m app.scripts.seed_assistants
+uv run python -m app.scripts.seed_tones
 uv run uvicorn app.main:app --reload
 ```
 
@@ -42,7 +44,8 @@ DATABASE_URL=sqlite+aiosqlite:///./hark.db
 
 ## 数据库迁移
 
-Alembic 负责创建和修改数据库结构。应用启动时不会自动 `create_all`。
+Alembic 负责创建和修改数据库结构。应用启动时不会自动 `create_all`，
+也不会自动写入内置助手；首次启动前需要执行 seed。
 
 查看当前版本：
 
@@ -73,6 +76,28 @@ uv run alembic upgrade head
 ```bash
 uv run alembic downgrade -1
 ```
+
+## 内置助手与语气 Seed
+
+内置内容来源：
+
+- 助手：`app/data/assistants.py`
+- 语气：`app/data/tones.py`
+
+执行以下命令幂等写入数据库：
+
+```bash
+uv run python -m app.scripts.seed_assistants
+uv run python -m app.scripts.seed_tones
+```
+
+脚本按 `key` 判断：不存在则插入，已存在则更新。重复执行后仍然只有 5 条内置助手和 6 条内置语气。
+
+提示：
+
+- 先执行 `alembic upgrade head`；
+- 部署时把 seed 作为发布步骤；
+- 页面不会提供助手增删改查入口。
 
 ## 测试
 
@@ -105,7 +130,7 @@ alembic/
 ## 当前迁移版本
 
 ```text
-b940c8506cf6 (head)
+e5f2b8c0d3a1 (head)
 ```
 
 当前迁移保证：

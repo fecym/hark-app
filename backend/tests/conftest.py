@@ -1,3 +1,4 @@
+import asyncio
 import os
 from collections.abc import Generator
 from pathlib import Path
@@ -29,8 +30,29 @@ def apply_migrations() -> Generator[None, None, None]:
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
     command.upgrade(config, "head")
+    seed_test_data()
 
     yield
 
     if TEST_DB_PATH.exists():
         TEST_DB_PATH.unlink()
+
+
+def seed_test_data() -> None:
+    """在测试库执行迁移后写入内置助手和语气模板。"""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.scripts.seed_assistants import seed_assistants
+    from app.scripts.seed_tones import seed_tones
+
+    async def run_seed() -> None:
+        engine = create_async_engine(TEST_DATABASE_URL)
+        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            async with session_factory() as db:
+                await seed_assistants(db)
+                await seed_tones(db)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run_seed())

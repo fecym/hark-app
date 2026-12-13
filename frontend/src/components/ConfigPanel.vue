@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { Gamepad2, Pencil, Plus, Sparkles, Trash2, X } from '@lucide/vue'
+import { Gamepad2, LoaderCircle, Pencil, Plus, RotateCcw, Sparkles, Trash2, X } from '@lucide/vue'
 import { GAME_DEFINITIONS } from '../data/games'
 import { useCatalog } from '../composables/useCatalog'
 import { useChatStore } from '../stores/chatStore'
@@ -44,8 +44,8 @@ async function deleteTone(tone: ToneTemplate) {
   deleteError.value = ''
   try {
     await catalog.deleteTone(tone.id)
-    if (props.conversation.persona.toneKey === tone.key) {
-      store.updatePersona({ toneKey: '' })
+    if (props.conversation.aiConfig.toneKey === tone.key) {
+      store.updatePersona({ toneKey: null, toneTemplateId: null })
     }
   } catch (error) {
     deleteError.value = error instanceof Error ? error.message : '删除失败'
@@ -55,6 +55,7 @@ async function deleteTone(tone: ToneTemplate) {
 function applyTone(tone: ToneTemplate) {
   store.updatePersona({
     toneKey: tone.key,
+    toneTemplateId: tone.id,
     toneText: tone.description,
   })
 }
@@ -70,7 +71,8 @@ function onUserNameInput(event: Event) {
 function onToneTextInput(event: Event) {
   store.updatePersona({
     toneText: (event.target as HTMLTextAreaElement).value,
-    toneKey: '',
+    toneKey: null,
+    toneTemplateId: null,
   })
 }
 
@@ -88,7 +90,10 @@ function onMaxReplyInput(event: Event) {
     <header class="flex h-16 shrink-0 items-center border-b border-stone-100 px-4">
       <div class="flex-1">
         <h2 class="text-sm font-semibold text-stone-800">AI 配置</h2>
-        <p class="mt-0.5 text-[10px] text-stone-400">改动只影响当前会话</p>
+        <p class="mt-0.5 flex items-center gap-1 text-[10px] text-stone-400">
+          <LoaderCircle v-if="store.configSaving" :size="10" class="animate-spin" />
+          {{ store.configSaving ? '正在保存…' : '改动只影响当前会话，自动保存' }}
+        </p>
       </div>
       <button
         type="button"
@@ -101,12 +106,28 @@ function onMaxReplyInput(event: Event) {
     </header>
 
     <div class="min-h-0 flex-1 overflow-y-auto px-4 py-5">
+      <p v-if="store.configError" class="mb-3 rounded-lg bg-red-50 px-2.5 py-2 text-[10px] leading-5 text-red-600">
+        {{ store.configError }}
+      </p>
+
       <section class="space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="field-label !mb-0">会话人格</span>
+          <button
+            type="button"
+            class="flex items-center gap-1 text-[10px] text-stone-400 transition hover:text-blue-600"
+            :disabled="store.configSaving"
+            @click="store.resetPersona"
+          >
+            <RotateCcw :size="11" />
+            恢复助手默认
+          </button>
+        </div>
         <label class="field-label">
           AI 自称
           <input
             class="field-input"
-            :value="conversation.persona.aiName"
+            :value="conversation.aiConfig.aiName"
             maxlength="20"
             @input="onAiNameInput"
           />
@@ -115,7 +136,7 @@ function onMaxReplyInput(event: Event) {
           怎么称呼你
           <input
             class="field-input"
-            :value="conversation.persona.userName"
+            :value="conversation.aiConfig.userName"
             maxlength="20"
             @input="onUserNameInput"
           />
@@ -141,7 +162,7 @@ function onMaxReplyInput(event: Event) {
             type="button"
             :class="[
               'tone-chip',
-              conversation.persona.toneKey === tone.key ? 'tone-chip-active' : '',
+              conversation.aiConfig.toneKey === tone.key ? 'tone-chip-active' : '',
             ]"
             @click="applyTone(tone)"
           >
@@ -179,7 +200,7 @@ function onMaxReplyInput(event: Event) {
             :key="tone.key"
             :class="[
               'group flex items-center rounded-full border transition',
-              conversation.persona.toneKey === tone.key
+              conversation.aiConfig.toneKey === tone.key
                 ? 'border-blue-200 bg-blue-50 text-blue-700'
                 : 'border-stone-200 bg-stone-50 text-stone-600 hover:border-stone-300',
             ]"
@@ -214,13 +235,13 @@ function onMaxReplyInput(event: Event) {
           自由描述
           <textarea
             class="field-textarea min-h-24"
-            :value="conversation.persona.toneText"
+            :value="conversation.aiConfig.toneText"
             maxlength="1000"
             placeholder="也可以直接描述你想要的说话方式…"
             @input="onToneTextInput"
           />
           <span class="mt-1 block text-right text-[10px] font-normal text-stone-400">
-            {{ Array.from(conversation.persona.toneText).length }}/1000
+            {{ Array.from(conversation.aiConfig.toneText).length }}/1000
           </span>
         </label>
       </section>
@@ -235,7 +256,7 @@ function onMaxReplyInput(event: Event) {
             class="field-input pr-10"
             min="10"
             max="500"
-            :value="conversation.persona.maxReplyLen"
+            :value="conversation.aiConfig.maxReplyLen"
             @input="onMaxReplyInput"
           />
           <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-stone-400">
@@ -246,20 +267,24 @@ function onMaxReplyInput(event: Event) {
 
       <div class="my-5 h-px bg-stone-100" />
 
+      <p v-if="store.messageError" class="mb-3 rounded-lg bg-red-50 px-2.5 py-2 text-[10px] leading-5 text-red-600">
+        {{ store.messageError }}
+      </p>
+
       <section>
         <div class="flex items-center gap-1.5 text-[11px] font-medium text-stone-600">
           <Gamepad2 :size="14" class="text-amber-600" />
           快捷游戏
         </div>
         <p class="mt-1 text-[10px] leading-5 text-stone-400">
-          当前是前端演示判题，接入后端后应以服务端结果为准。
+          游戏状态、题目和得分以服务端为准，同一会话同时只能进行一局。
         </p>
         <div class="mt-2 grid grid-cols-2 gap-1.5">
           <button
             v-for="[type, game] in GAME_ENTRIES"
             :key="type"
             type="button"
-            :disabled="Boolean(conversation.game)"
+            :disabled="Boolean(conversation.game) || store.gameLoading"
             class="rounded-lg border border-stone-200 bg-white px-2.5 py-2 text-left transition hover:border-amber-200 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-40"
             @click="store.startGame(type)"
           >

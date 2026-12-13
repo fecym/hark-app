@@ -1,18 +1,36 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Check, Copy, Sparkles } from '@lucide/vue'
+import { Check, Copy, LoaderCircle, Sparkles } from '@lucide/vue'
 import { getAssistant } from '../data/assistants'
 import { formatTime } from '../lib/format'
 import type { ChatMessage, Conversation } from '../types/chat'
 
 const props = defineProps<{
   conversation: Conversation
+  hasMore: boolean
+  loadingOlder: boolean
+}>()
+
+const emit = defineEmits<{
+  loadOlder: []
 }>()
 
 const listRef = ref<HTMLDivElement | null>(null)
 const atBottom = ref(true)
 const copiedId = ref<string | null>(null)
 const assistant = computed(() => getAssistant(props.conversation.assistantKey))
+
+const kinds: Partial<Record<ChatMessage['kind'], string>> = {
+  gameQuestion: '题目',
+  gameAnswer: '回答',
+  gameHint: '提示',
+  gameResult: '结果',
+  gameSummary: '战绩',
+}
+
+function isGameMessage(message: ChatMessage): boolean {
+  return message.kind.startsWith('game')
+}
 
 async function scrollToBottom(force = false) {
   if (!force && !atBottom.value) return
@@ -44,11 +62,10 @@ watch(
 )
 
 watch(
-  () => props.conversation.messages,
+  () => props.conversation.messages.length,
   () => {
     void scrollToBottom()
   },
-  { deep: true },
 )
 
 onMounted(() => {
@@ -59,9 +76,20 @@ onMounted(() => {
 <template>
   <div ref="listRef" class="chat-scroll flex-1 overflow-y-auto px-4 py-5 sm:px-6" @scroll="handleScroll">
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-5">
+      <button
+        v-if="hasMore"
+        type="button"
+        class="mx-auto flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-[10px] text-stone-500 shadow-sm transition hover:border-blue-200 hover:text-blue-600"
+        :disabled="loadingOlder"
+        @click="emit('loadOlder')"
+      >
+        <LoaderCircle v-if="loadingOlder" :size="12" class="animate-spin" />
+        加载更早消息
+      </button>
+
       <div class="flex items-center justify-center gap-2 py-1 text-[10px] text-stone-400">
         <span class="h-px w-12 bg-stone-200" />
-        今天
+        对话记录
         <span class="h-px w-12 bg-stone-200" />
       </div>
 
@@ -97,12 +125,27 @@ onMounted(() => {
             message.role === 'user' ? 'items-end' : 'items-start',
           ]"
         >
+          <span
+            v-if="kinds[message.kind]"
+            :class="[
+              'mb-1 rounded-full px-2 py-0.5 text-[9px] font-medium',
+              message.role === 'user'
+                ? 'bg-blue-100 text-blue-600'
+                : 'bg-amber-50 text-amber-700',
+            ]"
+          >
+            {{ kinds[message.kind] }}
+          </span>
+
           <div
             :class="[
               'relative whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-[14px] leading-7 shadow-sm',
               message.role === 'user'
                 ? 'rounded-br-md bg-blue-600 text-white shadow-blue-600/10'
-                : 'rounded-bl-md border border-stone-200/80 bg-white text-stone-700 shadow-stone-900/[0.03]',
+                : isGameMessage(message)
+                  ? 'rounded-bl-md border border-amber-200 bg-amber-50 text-stone-700 shadow-amber-900/[0.03]'
+                  : 'rounded-bl-md border border-stone-200/80 bg-white text-stone-700 shadow-stone-900/[0.03]',
+              message.status === 'failed' ? 'border-red-200 bg-red-50 text-red-700' : '',
             ]"
           >
             {{ message.content
@@ -110,8 +153,14 @@ onMounted(() => {
               v-if="message.status === 'streaming'"
               class="ml-0.5 inline-block h-[1em] w-1 translate-y-[2px] animate-pulse rounded-full bg-blue-400"
             />
+            <span v-if="message.status === 'pending'" class="ml-2 text-[10px] opacity-60">
+              发送中…
+            </span>
             <span v-if="message.status === 'cancelled'" class="ml-2 text-[10px] opacity-60">
               已停止
+            </span>
+            <span v-if="message.status === 'failed'" class="ml-2 text-[10px] opacity-70">
+              发送失败
             </span>
           </div>
 

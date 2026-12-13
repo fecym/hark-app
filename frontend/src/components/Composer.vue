@@ -11,10 +11,14 @@ const props = defineProps<{
 
 const store = useChatStore()
 const { streaming } = storeToRefs(store)
-const text = ref('')
 const composing = ref(false)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const maxLength = 4000
+
+const text = computed({
+  get: () => store.drafts[props.conversation.id] ?? '',
+  set: (value: string) => store.setDraft(props.conversation.id, value),
+})
 
 const isCurrentStreaming = computed(
   () => streaming.value?.conversationId === props.conversation.id,
@@ -22,25 +26,33 @@ const isCurrentStreaming = computed(
 const hasOtherStream = computed(
   () => Boolean(streaming.value && !isCurrentStreaming.value),
 )
+const isGameActive = computed(
+  () => props.conversation.game?.status === 'active',
+)
+const disabled = computed(
+  () => hasOtherStream.value || store.gameLoading,
+)
 const placeholder = computed(() => {
-  if (props.conversation.game) return '你的答案…'
+  if (isGameActive.value) return '输入你的答案…'
   if (hasOtherStream.value) return '另一段回复还在生成…'
   return '说点什么…'
 })
 
-watch(text, async () => {
-  await nextTick()
-  const element = textareaRef.value
-  if (!element) return
-  element.style.height = 'auto'
-  element.style.height = `${Math.min(element.scrollHeight, 144)}px`
-})
+watch(
+  () => text.value,
+  async () => {
+    await nextTick()
+    const element = textareaRef.value
+    if (!element) return
+    element.style.height = 'auto'
+    element.style.height = `${Math.min(element.scrollHeight, 144)}px`
+  },
+)
 
 function submit() {
   const content = text.value.trim()
-  if (!content || streaming.value) return
-  store.sendMessage(content)
-  text.value = ''
+  if (!content || streaming.value || disabled.value) return
+  void store.sendMessage(content)
 }
 
 function handleKeydown(event: KeyboardEvent) {
@@ -59,7 +71,7 @@ function handleKeydown(event: KeyboardEvent) {
           v-model="text"
           rows="1"
           :maxlength="maxLength"
-          :disabled="hasOtherStream"
+          :disabled="disabled"
           class="max-h-36 min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-[14px] leading-6 text-stone-700 outline-none placeholder:text-stone-300 disabled:cursor-not-allowed disabled:opacity-50"
           :placeholder="placeholder"
           @compositionstart="composing = true"
@@ -79,7 +91,7 @@ function handleKeydown(event: KeyboardEvent) {
         <button
           v-else
           type="button"
-          :disabled="!text.trim() || hasOtherStream"
+          :disabled="!text.trim() || disabled"
           class="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400"
           aria-label="发送消息"
           @click="submit"

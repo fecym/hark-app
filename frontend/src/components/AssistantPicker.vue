@@ -7,6 +7,8 @@ import Modal from './Modal.vue'
 
 const props = defineProps<{
   open: boolean
+  creating?: boolean
+  error?: string
 }>()
 
 const emit = defineEmits<{
@@ -33,6 +35,10 @@ watch(
     description="先选一个此刻最接近你需要的对话方式，之后还能调整语气。"
     @close="emit('close')"
   >
+    <div v-if="error" class="mb-3 rounded-xl bg-red-50 px-3 py-2.5 text-[11px] text-red-600">
+      {{ error }}
+    </div>
+
     <div v-if="catalog.assistantsError" class="mb-3 rounded-xl bg-red-50 px-3 py-2.5 text-[11px] text-red-600">
       <div class="flex items-start justify-between gap-3">
         <span>{{ catalog.assistantsError }}</span>
@@ -60,7 +66,8 @@ watch(
         v-for="assistant in assistants"
         :key="assistant.key"
         type="button"
-        class="group flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-white px-3 py-3 text-left transition hover:-translate-y-0.5 hover:border-blue-300 hover:bg-blue-50/60 hover:shadow-sm"
+        class="group flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-white px-3 py-3 text-left transition hover:-translate-y-0.5 hover:border-blue-300 hover:bg-blue-50/60 hover:shadow-sm disabled:cursor-wait disabled:opacity-60"
+        :disabled="creating"
         @click="emit('pick', assistant.key)"
       >
         <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-stone-100 text-sm font-semibold text-stone-600 transition group-hover:bg-blue-100 group-hover:text-blue-700">

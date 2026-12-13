@@ -1,480 +1,703 @@
 import { defineStore } from 'pinia'
-import { getAssistant } from '../data/assistants'
-import { BUILTIN_TONES, findTone } from '../data/tones'
-import {
-  GAME_DEFINITIONS,
-  getGameQuestion,
-  judgeGameAnswer,
-} from '../data/games'
-import { makeTitle } from '../lib/format'
-import { generateMockReply } from '../lib/mockReplies'
+import { ApiError } from '../services/http'
+import { conversationsApi, type AIConfigPatch } from '../services/conversations'
+import { gamesApi } from '../services/games'
+import { messagesApi, normalizeMessage } from '../services/messages'
 import type {
-  Assistant,
+  AIConfig,
   AssistantKey,
   ChatMessage,
-  Conversation,
-  GameSession,
+  ConversationDetail,
+  ConversationSummary,
   GameType,
-  Persona,
+  MessagePage,
   StreamingState,
 } from '../types/chat'
 
-const STORAGE_KEY = 'harkChatStore'
-const STORAGE_VERSION = 1
-let streamTimer: number | null = null
+let streamController: AbortController | null = null
+let configTimer: number | null = null
 
 export interface ChatState {
-  conversations: Conversation[]
+  conversations: ConversationSummary[]
   currentId: string | null
+  currentConversation: ConversationDetail | null
+  loadingConversations: boolean
+  loadingConversation: boolean
+  loadingOlder: boolean
+  error: string
+  messageError: string
+  messagesHasMore: boolean
+  nextCursor: string | null
   streaming: StreamingState | null
+  sending: boolean
   sidebarOpen: boolean
   configOpen: boolean
+  configSaving: boolean
+  configError: string
+  gameLoading: boolean
+  drafts: Record<string, string>
 }
 
-interface PersistedChatState {
-  version: number
-  conversations: Conversation[]
-  currentId: string | null
-}
-
-function createId(prefix: string): string {
+function createClientId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return `${prefix}_${crypto.randomUUID()}`
+    return crypto.randomUUID()
   }
-  return `${prefix}_${Date.now()}_${Math.random().toString(16).slice(2)}`
+  return `${Date.now()}_${Math.random().toString(16).slice(2)}`
 }
 
-function buildPersona(assistantKey: AssistantKey, preset?: Assistant): Persona {
-  const assistant = preset ?? getAssistant(assistantKey)
-  const tone = findTone(assistant.defaultToneKey, BUILTIN_TONES) ?? BUILTIN_TONES[0]
-  return {
-    aiName: assistant.defaultAiName ?? '小记',
-    userName: assistant.defaultUserName ?? '你',
-    toneKey: tone.key,
-    toneText: assistant.defaultToneText ?? tone.description,
-    maxReplyLen: assistant.defaultMaxReplyLen,
-  }
-}
-
-function createMessage(
+function createLocalMessage(
   role: ChatMessage['role'],
   content: string,
-  status: ChatMessage['status'] = 'complete',
+  kind: ChatMessage['kind'] = 'chat',
+  status: ChatMessage['status'] = 'completed',
+  clientMessageId: string | null = null,
 ): ChatMessage {
   return {
-    id: createId('msg'),
+    id: `local_${createClientId()}`,
     role,
+    kind,
     content,
     status,
     createdAt: Date.now(),
+    clientMessageId,
   }
 }
 
-function seedConversations(): Conversation[] {
-  const listen = getAssistant('listen')
-  const pick = getAssistant('pick')
-  const now = Date.now()
+function sortMessages(items: ChatMessage[]): ChatMessage[] {
+  return [...items].sort((a, b) => a.createdAt - b.createdAt)
+}
 
-  return [
-    {
-      id: createId('conv'),
-      title: '被领导当众骂了',
-      assistantKey: 'listen',
-      persona: buildPersona('listen'),
-      messages: [
-        createMessage('assistant', listen.greeting),
-        createMessage('user', '今天被领导当众骂了'),
-        createMessage('assistant', '听起来挺委屈的，是当着很多人的面说的吗？'),
-      ],
-      game: null,
-      createdAt: now - 1000 * 60 * 25,
-      updatedAt: now - 1000 * 60 * 20,
-    },
-    {
-      id: createId('conv'),
-      title: pick.name,
-      assistantKey: 'pick',
-      persona: buildPersona('pick'),
-      messages: [createMessage('assistant', pick.greeting)],
-      game: null,
-      createdAt: now - 1000 * 60 * 10,
-      updatedAt: now - 1000 * 60 * 10,
-    },
+function mergeMessages(existing: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const result = [...existing]
+
+  for (const message of incoming) {
+    const index = result.findIndex(
+      (item) =>
+        item.id === message.id ||
+        (message.clientMessageId && item.clientMessageId === message.clientMessageId),
+    )
+    if (index >= 0) result[index] = message
+    else result.push(message)
+  }
+
+  return sortMessages(result)
+}
+
+function summaryFromDetail(detail: ConversationDetail): ConversationSummary {
+  const lastMessage = detail.messages.at(-1)
+  return {
+    id: detail.id,
+    title: detail.title,
+    assistantKey: detail.assistantKey,
+    status: detail.status,
+    lastMessageAt: lastMessage?.createdAt ?? detail.lastMessageAt,
+    messagePreview: lastMessage?.content.slice(0, 80) ?? detail.messagePreview,
+    createdAt: detail.createdAt,
+    updatedAt: Math.max(detail.updatedAt, lastMessage?.createdAt ?? 0),
+  }
+}
+
+function configPatch(config: AIConfig): AIConfigPatch {
+  return {
+    version: config.version,
+    aiName: config.aiName,
+    userName: config.userName,
+    toneTemplateId: config.toneTemplateId,
+    toneKey: config.toneKey,
+    toneText: config.toneText,
+    maxReplyLen: config.maxReplyLen,
+  }
+}
+
+function gameTypeFromText(text: string): GameType | null {
+  const aliases: Array<[RegExp, GameType]> = [
+    [/猜谜|谜语/, 'riddle'],
+    [/歇后语/, 'idiom'],
+    [/接下句|补诗/, 'poemNext'],
+    [/飞花令/, 'poemChain'],
+    [/急转弯/, 'brain'],
   ]
-}
-
-function createInitialState(): ChatState {
-  const conversations = seedConversations()
-  return {
-    conversations,
-    currentId: conversations[0]?.id ?? null,
-    streaming: null,
-    sidebarOpen: false,
-    configOpen: false,
-  }
-}
-
-function loadPersistedState(): Pick<
-  ChatState,
-  'conversations' | 'currentId'
-> | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const saved = JSON.parse(raw) as PersistedChatState
-    if (saved.version !== STORAGE_VERSION || !Array.isArray(saved.conversations)) {
-      return null
-    }
-    return {
-      conversations: saved.conversations,
-      currentId: saved.currentId,
-    }
-  } catch {
-    return null
-  }
-}
-
-export function persistChatState(state: ChatState): void {
-  try {
-    const payload: PersistedChatState = {
-      version: STORAGE_VERSION,
-      conversations: state.conversations,
-      currentId: state.currentId,
-    }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
-  } catch {
-    // localStorage 可能被禁用或空间不足，演示场景下静默降级。
-  }
-}
-
-function updateConversation(
-  conversations: Conversation[],
-  id: string,
-  updater: (conversation: Conversation) => Conversation,
-): Conversation[] {
-  return conversations.map((conversation) =>
-    conversation.id === id ? updater(conversation) : conversation,
-  )
-}
-
-function replaceMessage(
-  conversation: Conversation,
-  messageId: string,
-  updater: (message: ChatMessage) => ChatMessage,
-): Conversation {
-  return {
-    ...conversation,
-    messages: conversation.messages.map((message) =>
-      message.id === messageId ? updater(message) : message,
-    ),
-    updatedAt: Date.now(),
-  }
-}
-
-function appendMessage(
-  conversation: Conversation,
-  message: ChatMessage,
-): Conversation {
-  return {
-    ...conversation,
-    messages: [...conversation.messages, message],
-    updatedAt: Date.now(),
-  }
+  return aliases.find(([pattern]) => pattern.test(text))?.[1] ?? null
 }
 
 export const useChatStore = defineStore('chat', {
-  state: (): ChatState => {
-    const saved = loadPersistedState()
-    const fallback = createInitialState()
-    return {
-      ...fallback,
-      ...saved,
-      streaming: null,
-      sidebarOpen: false,
-      configOpen: false,
-    }
-  },
+  state: (): ChatState => ({
+    conversations: [],
+    currentId: null,
+    currentConversation: null,
+    loadingConversations: false,
+    loadingConversation: false,
+    loadingOlder: false,
+    error: '',
+    messageError: '',
+    messagesHasMore: false,
+    nextCursor: null,
+    streaming: null,
+    sending: false,
+    sidebarOpen: false,
+    configOpen: false,
+    configSaving: false,
+    configError: '',
+    gameLoading: false,
+    drafts: {},
+  }),
 
   getters: {
-    currentConversation(state): Conversation | null {
-      return (
-        state.conversations.find(
-          (conversation) => conversation.id === state.currentId,
-        ) ?? null
+    sortedConversations(state): ConversationSummary[] {
+      return [...state.conversations].sort(
+        (a, b) =>
+          (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt),
       )
     },
   },
 
   actions: {
-    selectConversation(id: string) {
-      const exists = this.conversations.some((conversation) => conversation.id === id)
-      if (!exists) return
-      this.currentId = id
-      this.sidebarOpen = false
-      this.configOpen = false
-    },
-
-    createConversation(assistantKey: AssistantKey, preset?: Assistant): string {
-      const assistant = preset ?? getAssistant(assistantKey)
-      const id = createId('conv')
-      const now = Date.now()
-      const conversation: Conversation = {
-        id,
-        title: assistant.name,
-        assistantKey,
-        persona: buildPersona(assistantKey, assistant),
-        messages: [createMessage('assistant', assistant.greeting)],
-        game: null,
-        createdAt: now,
-        updatedAt: now,
+    async loadConversations() {
+      this.loadingConversations = true
+      this.error = ''
+      try {
+        this.conversations = await conversationsApi.list()
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : '会话列表加载失败'
+        throw error
+      } finally {
+        this.loadingConversations = false
       }
-
-      this.conversations = [conversation, ...this.conversations]
-      this.currentId = id
-      this.sidebarOpen = false
-      this.configOpen = false
-      return id
     },
 
-    updatePersona(patch: Partial<Persona>) {
+    async loadConversation(id: string, force = false) {
+      if (!force && this.currentConversation?.id === id) return
+      if (this.currentId && this.currentId !== id) this.stopStreaming()
+
+      await this.flushConfig()
+      this.loadingConversation = true
+      this.error = ''
+      this.messageError = ''
+      this.configError = ''
+      this.currentId = id
+
+      try {
+        const [detail, messagePage, activeGame] = await Promise.all([
+          conversationsApi.get(id),
+          messagesApi.list(id, { limit: 50 }),
+          gamesApi.getActive(id),
+        ])
+
+        detail.messages = mergeMessages(detail.messages, messagePage.list)
+        detail.game = activeGame
+        this.currentConversation = detail
+        this.messagesHasMore = messagePage.hasMore
+        this.nextCursor = messagePage.nextCursor
+        this.upsertSummary(summaryFromDetail(detail))
+      } catch (error) {
+        this.currentConversation = null
+        this.error = error instanceof Error ? error.message : '会话加载失败'
+        throw error
+      } finally {
+        this.loadingConversation = false
+      }
+    },
+
+    async createConversation(assistantKey: AssistantKey, title?: string): Promise<string> {
+      this.error = ''
+      try {
+        const detail = await conversationsApi.create(assistantKey, title)
+        this.currentConversation = detail
+        this.currentId = detail.id
+        this.messagesHasMore = false
+        this.nextCursor = null
+        this.drafts[detail.id] = ''
+        this.upsertSummary(summaryFromDetail(detail))
+        this.sidebarOpen = false
+        this.configOpen = false
+        return detail.id
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : '创建会话失败'
+        throw error
+      }
+    },
+
+    async removeConversation(id: string): Promise<string | null> {
+      this.error = ''
+      try {
+        await conversationsApi.remove(id)
+        this.conversations = this.conversations.filter((item) => item.id !== id)
+
+        if (this.currentId !== id) return this.currentId
+
+        this.clearCurrent()
+        return this.sortedConversations[0]?.id ?? null
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : '删除会话失败'
+        throw error
+      }
+    },
+
+    async renameConversation(id: string, title: string) {
+      const normalized = title.trim()
+      if (!normalized) return
+      const updated = await conversationsApi.update(id, { title: normalized })
+      this.conversations = this.conversations.map((item) =>
+        item.id === id ? updated : item,
+      )
+      if (this.currentConversation?.id === id) {
+        this.currentConversation.title = updated.title
+        this.currentConversation.updatedAt = updated.updatedAt
+      }
+    },
+
+    clearCurrent() {
+      if (this.currentId) this.stopStreaming()
+      this.currentId = null
+      this.currentConversation = null
+      this.messagesHasMore = false
+      this.nextCursor = null
+      this.configError = ''
+      this.messageError = ''
+      this.sidebarOpen = false
+      this.configOpen = false
+    },
+
+    async loadOlderMessages() {
+      const conversation = this.currentConversation
+      if (!conversation || !this.messagesHasMore || this.loadingOlder) return
+
+      this.loadingOlder = true
+      try {
+        const page: MessagePage = await messagesApi.list(conversation.id, {
+          cursor: this.nextCursor,
+          limit: 50,
+        })
+        conversation.messages = mergeMessages(conversation.messages, page.list)
+        this.messagesHasMore = page.hasMore
+        this.nextCursor = page.nextCursor
+      } catch (error) {
+        this.messageError =
+          error instanceof Error ? error.message : '更早消息加载失败'
+      } finally {
+        this.loadingOlder = false
+      }
+    },
+
+    updatePersona(patch: Partial<AIConfig>) {
       const conversation = this.currentConversation
       if (!conversation) return
-      this.conversations = updateConversation(
-        this.conversations,
-        conversation.id,
-        (item) => ({
-          ...item,
-          persona: { ...item.persona, ...patch },
-        }),
-      )
+
+      conversation.aiConfig = { ...conversation.aiConfig, ...patch }
+      this.configError = ''
+      this.scheduleConfigSave()
     },
 
-    streamAssistantMessage(conversationId: string, fullText: string) {
-      if (streamTimer !== null) {
-        window.clearInterval(streamTimer)
-        streamTimer = null
-      }
+    scheduleConfigSave() {
+      if (configTimer !== null) window.clearTimeout(configTimer)
+      configTimer = window.setTimeout(() => {
+        configTimer = null
+        void this.saveAIConfig()
+      }, 500)
+    },
 
-      const assistantMessage = createMessage('assistant', '', 'streaming')
-      const characters = Array.from(fullText)
-      let cursor = 0
+    async flushConfig() {
+      if (configTimer === null) return
+      window.clearTimeout(configTimer)
+      configTimer = null
+      await this.saveAIConfig()
+    },
 
-      this.conversations = updateConversation(
-        this.conversations,
-        conversationId,
-        (conversation) => appendMessage(conversation, assistantMessage),
-      )
-      this.streaming = { conversationId, messageId: assistantMessage.id }
+    async saveAIConfig() {
+      const conversation = this.currentConversation
+      if (!conversation || this.configSaving) return
 
-      streamTimer = window.setInterval(() => {
-        cursor = Math.min(characters.length, cursor + 2)
-        this.conversations = updateConversation(
-          this.conversations,
+      this.configSaving = true
+      this.configError = ''
+      const conversationId = conversation.id
+      try {
+        const updated = await conversationsApi.updateAIConfig(
           conversationId,
-          (conversation) =>
-            replaceMessage(conversation, assistantMessage.id, (message) => ({
-              ...message,
-              content: characters.slice(0, cursor).join(''),
-            })),
+          configPatch(conversation.aiConfig),
         )
-
-        if (cursor >= characters.length) {
-          if (streamTimer !== null) {
-            window.clearInterval(streamTimer)
-            streamTimer = null
-          }
-          this.conversations = updateConversation(
-            this.conversations,
-            conversationId,
-            (conversation) =>
-              replaceMessage(conversation, assistantMessage.id, (message) => ({
-                ...message,
-                status: 'complete',
-              })),
-          )
-          this.streaming = null
+        if (this.currentConversation?.id === conversationId) {
+          this.currentConversation.aiConfig = updated
         }
-      }, 32)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409) {
+          this.configError = '配置已在其他页面修改，请刷新后重试'
+        } else {
+          this.configError = error instanceof Error ? error.message : 'AI 配置保存失败'
+        }
+      } finally {
+        this.configSaving = false
+      }
     },
 
-    beginGame(type: GameType) {
+    async resetPersona() {
       const conversation = this.currentConversation
-      if (!conversation || conversation.game) return
+      if (!conversation) return
 
-      const game = GAME_DEFINITIONS[type]
-      const gameSession: GameSession = {
-        id: createId('game'),
-        type,
-        name: game.name,
-        status: 'asking',
-        questionIndex: 0,
-        streak: 0,
-        correctCount: 0,
-        startedAt: Date.now(),
+      await this.flushConfig()
+      this.configSaving = true
+      this.configError = ''
+      try {
+        conversation.aiConfig = await conversationsApi.resetAIConfig(conversation.id)
+      } catch (error) {
+        this.configError = error instanceof Error ? error.message : '恢复默认配置失败'
+      } finally {
+        this.configSaving = false
       }
-
-      this.conversations = updateConversation(
-        this.conversations,
-        conversation.id,
-        (item) => ({
-          ...item,
-          game: gameSession,
-          updatedAt: Date.now(),
-        }),
-      )
-
-      this.streamAssistantMessage(conversation.id, game.questions[0].prompt)
-    },
-
-    handleGameAnswer(content: string) {
-      const conversation = this.currentConversation
-      if (!conversation?.game) return
-
-      if (/退出|不玩了|结束/.test(content)) {
-        this.exitGame()
-        return
-      }
-
-      const userMessage = createMessage('user', content)
-      const correct = judgeGameAnswer(
-        conversation.game.type,
-        conversation.game.questionIndex,
-        content,
-      )
-      const question = getGameQuestion(
-        conversation.game.type,
-        conversation.game.questionIndex,
-      )
-      const gameDefinition = GAME_DEFINITIONS[conversation.game.type]
-      const nextIndex =
-        (conversation.game.questionIndex + 1) % gameDefinition.questions.length
-      const nextQuestion = getGameQuestion(conversation.game.type, nextIndex)
-
-      const nextGame: GameSession = {
-        ...conversation.game,
-        questionIndex: correct ? nextIndex : conversation.game.questionIndex,
-        streak: correct ? conversation.game.streak + 1 : 0,
-        correctCount: correct
-          ? conversation.game.correctCount + 1
-          : conversation.game.correctCount,
-      }
-
-      this.conversations = updateConversation(
-        this.conversations,
-        conversation.id,
-        (item) => ({
-          ...appendMessage(item, userMessage),
-          game: nextGame,
-        }),
-      )
-
-      const reply = correct
-        ? `答对了，是「${question.answerText}」。${
-            nextGame.streak >= 2 ? `连对 ${nextGame.streak} 个。` : ''
-          }${nextQuestion.prompt}`
-        : `还差点，${question.hint}。再想想？`
-
-      this.streamAssistantMessage(conversation.id, reply)
-    },
-
-    sendMessage(content: string) {
-      const text = content.trim()
-      const conversation = this.currentConversation
-      if (!text || !conversation || this.streaming) return
-
-      if (conversation.game) {
-        this.handleGameAnswer(text)
-        return
-      }
-
-      const gameAliases: Array<[RegExp, GameType]> = [
-        [/猜谜|谜语/, 'riddle'],
-        [/歇后语/, 'idiom'],
-        [/接下句|补诗/, 'poemNext'],
-        [/飞花令/, 'poemChain'],
-        [/急转弯/, 'brain'],
-      ]
-      const requestedGame = gameAliases.find(([regex]) => regex.test(text))?.[1]
-
-      if (requestedGame) {
-        const userMessage = createMessage('user', text)
-        this.conversations = updateConversation(
-          this.conversations,
-          conversation.id,
-          (item) => appendMessage(item, userMessage),
-        )
-        this.beginGame(requestedGame)
-        return
-      }
-
-      const userMessage = createMessage('user', text)
-      const shouldRename =
-        conversation.title === getAssistant(conversation.assistantKey).name
-      const reply = generateMockReply(
-        conversation.assistantKey,
-        conversation.persona,
-        text,
-      )
-
-      this.conversations = updateConversation(
-        this.conversations,
-        conversation.id,
-        (item) => {
-          const withMessage = appendMessage(item, userMessage)
-          return shouldRename
-            ? { ...withMessage, title: makeTitle(text) }
-            : withMessage
-        },
-      )
-
-      this.streamAssistantMessage(conversation.id, reply)
-    },
-
-    startGame(type: GameType) {
-      this.beginGame(type)
-    },
-
-    exitGame() {
-      const conversation = this.currentConversation
-      if (!conversation?.game) return
-      const count = conversation.game.correctCount
-      const message = createMessage('assistant', `行，不玩了。这局猜对 ${count} 个。`)
-      this.conversations = updateConversation(
-        this.conversations,
-        conversation.id,
-        (item) => ({
-          ...appendMessage(item, message),
-          game: null,
-        }),
-      )
     },
 
     stopStreaming() {
-      if (streamTimer !== null) {
-        window.clearInterval(streamTimer)
-        streamTimer = null
-      }
+      streamController?.abort()
+      streamController = null
+
+      const conversation = this.currentConversation
       const streaming = this.streaming
-      if (!streaming) return
-      this.conversations = updateConversation(
-        this.conversations,
-        streaming.conversationId,
-        (conversation) =>
-          replaceMessage(conversation, streaming.messageId, (message) => ({
-            ...message,
-            content: message.content || '（已停止生成）',
-            status: 'cancelled',
-          })),
-      )
+      if (conversation && streaming && streaming.conversationId === conversation.id) {
+        conversation.messages = conversation.messages.map((message) =>
+          message.id === streaming.assistantMessageId
+            ? { ...message, status: 'cancelled' }
+            : message,
+        )
+      }
       this.streaming = null
+      this.sending = false
     },
 
-    resetDemoData() {
-      if (streamTimer !== null) {
-        window.clearInterval(streamTimer)
-        streamTimer = null
+    async sendMessage(content: string) {
+      const text = content.trim()
+      const conversation = this.currentConversation
+      if (!text || !conversation || this.sending) return
+
+      this.clearDraft(conversation.id)
+      this.messageError = ''
+
+      if (conversation.game?.status === 'active') {
+        await this.submitGameAnswer(text)
+        return
       }
-      this.$patch(createInitialState())
+
+      const requestedGame = gameTypeFromText(text)
+      if (requestedGame) {
+        await this.startGame(requestedGame)
+        return
+      }
+
+      const clientMessageId = createClientId()
+      const optimistic = createLocalMessage(
+        'user',
+        text,
+        'chat',
+        'pending',
+        clientMessageId,
+      )
+      conversation.messages = mergeMessages(conversation.messages, [optimistic])
+      this.refreshCurrentSummary()
+      this.sending = true
+      this.streaming = {
+        conversationId: conversation.id,
+        userMessageId: optimistic.id,
+        assistantMessageId: null,
+      }
+
+      streamController = new AbortController()
+
+      try {
+        await messagesApi.stream(
+          conversation.id,
+          { clientMessageId, content: text },
+          {
+            onMeta: (meta) => {
+              if (this.currentConversation?.id !== conversation.id) return
+              conversation.messages = conversation.messages.map((message) =>
+                message.id === optimistic.id
+                  ? {
+                      ...message,
+                      id: meta.userMessageId,
+                      status: 'completed',
+                    }
+                  : message,
+              )
+
+              if (
+                meta.assistantMessageId &&
+                !conversation.messages.some(
+                  (message) => message.id === meta.assistantMessageId,
+                )
+              ) {
+                conversation.messages.push(
+                  createLocalMessage(
+                    'assistant',
+                    '',
+                    'chat',
+                    'streaming',
+                  ),
+                )
+                const placeholder = conversation.messages.at(-1)!
+                placeholder.id = meta.assistantMessageId
+              }
+              if (this.streaming) {
+                this.streaming.userMessageId = meta.userMessageId
+                this.streaming.assistantMessageId = meta.assistantMessageId
+              }
+            },
+            onDelta: (delta) => {
+              if (this.currentConversation?.id !== conversation.id) return
+              const assistantId = this.streaming?.assistantMessageId
+              if (!assistantId) return
+              conversation.messages = conversation.messages.map((message) =>
+                message.id === assistantId
+                  ? { ...message, content: message.content + delta, status: 'streaming' }
+                  : message,
+              )
+            },
+            onDone: (done) => {
+              if (this.currentConversation?.id !== conversation.id) return
+              conversation.messages = conversation.messages.map((message) =>
+                message.id === done.messageId
+                  ? { ...message, status: done.status }
+                  : message,
+              )
+              this.refreshCurrentSummary()
+            },
+            onSnapshot: (payload) => {
+              this.applyMessageSnapshot(conversation.id, payload, clientMessageId)
+            },
+          },
+          streamController.signal,
+        )
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          return
+        }
+
+        const assistantId = this.streaming?.assistantMessageId
+        if (assistantId) {
+          conversation.messages = conversation.messages.map((message) =>
+            message.id === assistantId
+              ? {
+                  ...message,
+                  status: 'failed',
+                  content: message.content || '回复生成失败，请稍后重试。',
+                }
+              : message,
+          )
+        } else {
+          conversation.messages.push(
+            createLocalMessage(
+              'assistant',
+              '回复生成失败，请稍后重试。',
+              'chat',
+              'failed',
+            ),
+          )
+        }
+        this.messageError = error instanceof Error ? error.message : '消息发送失败'
+      } finally {
+        streamController = null
+        this.streaming = null
+        this.sending = false
+        this.refreshCurrentSummary()
+      }
+    },
+
+    applyMessageSnapshot(
+      conversationId: string,
+      payload: unknown,
+      clientMessageId: string,
+    ) {
+      const conversation = this.currentConversation
+      if (!conversation || conversation.id !== conversationId) return
+      const data = payload as {
+        userMessage?: unknown
+        assistantMessage?: unknown
+        messages?: unknown[]
+      }
+
+      const incoming: ChatMessage[] = []
+      if (data.messages) {
+        incoming.push(
+          ...data.messages.map((item) =>
+            normalizeMessage(item as Parameters<typeof normalizeMessage>[0]),
+          ),
+        )
+      }
+      if (data.userMessage) {
+        incoming.push(
+          normalizeMessage(
+            data.userMessage as Parameters<typeof normalizeMessage>[0],
+          ),
+        )
+      }
+      if (data.assistantMessage) {
+        incoming.push(
+          normalizeMessage(
+            data.assistantMessage as Parameters<typeof normalizeMessage>[0],
+          ),
+        )
+      }
+
+      const localUser = conversation.messages.find(
+        (message) => message.clientMessageId === clientMessageId,
+      )
+      if (localUser && incoming.length) {
+        conversation.messages = conversation.messages.filter(
+          (message) => message.id !== localUser.id,
+        )
+      }
+      conversation.messages = mergeMessages(conversation.messages, incoming)
+      this.refreshCurrentSummary()
+    },
+
+    async startGame(type: GameType) {
+      const conversation = this.currentConversation
+      if (!conversation || conversation.game?.status === 'active' || this.gameLoading) {
+        return
+      }
+
+      this.gameLoading = true
+      this.messageError = ''
+      try {
+        const result = await gamesApi.start(conversation.id, type)
+        conversation.game = result.gameSession
+        conversation.messages = mergeMessages(conversation.messages, result.messages)
+        this.refreshCurrentSummary()
+        this.configOpen = false
+      } catch (error) {
+        this.messageError = error instanceof Error ? error.message : '游戏启动失败'
+      } finally {
+        this.gameLoading = false
+      }
+    },
+
+    async submitGameAnswer(answer: string) {
+      const conversation = this.currentConversation
+      const game = conversation?.game
+      if (!conversation || !game || game.status !== 'active' || this.gameLoading) {
+        return
+      }
+
+      const clientMessageId = createClientId()
+      const optimistic = createLocalMessage(
+        'user',
+        answer,
+        'gameAnswer',
+        'pending',
+        clientMessageId,
+      )
+      conversation.messages = mergeMessages(conversation.messages, [optimistic])
+      this.gameLoading = true
+      this.messageError = ''
+
+      try {
+        const result = await gamesApi.answer(game.id, {
+          clientMessageId,
+          answer,
+        })
+        conversation.game = result.gameSession
+        if (result.messages.length) {
+          conversation.messages = mergeMessages(conversation.messages, result.messages)
+        } else {
+          conversation.messages = conversation.messages.map((message) =>
+            message.clientMessageId === clientMessageId
+              ? { ...message, status: 'completed' }
+              : message,
+          )
+          conversation.messages.push(
+            createLocalMessage(
+              'assistant',
+              result.isCorrect
+                ? `答对了${result.correctAnswer ? `，答案是「${result.correctAnswer}」` : ''}。`
+                : `还差一点，答案是「${result.correctAnswer ?? '再想想'}」。`,
+              'gameResult',
+            ),
+          )
+          if (result.nextRound) {
+            conversation.messages.push(
+              createLocalMessage(
+                'assistant',
+                result.nextRound.promptText,
+                'gameQuestion',
+              ),
+            )
+          }
+        }
+        this.refreshCurrentSummary()
+      } catch (error) {
+        conversation.messages = conversation.messages.map((message) =>
+          message.clientMessageId === clientMessageId
+            ? { ...message, status: 'failed' }
+            : message,
+        )
+        this.messageError = error instanceof Error ? error.message : '答案提交失败'
+      } finally {
+        this.gameLoading = false
+      }
+    },
+
+    async requestGameHint() {
+      const conversation = this.currentConversation
+      const game = conversation?.game
+      if (!conversation || !game || game.status !== 'active' || this.gameLoading) {
+        return
+      }
+
+      this.gameLoading = true
+      this.messageError = ''
+      try {
+        const result = await gamesApi.hint(game.id)
+        conversation.game = result.gameSession
+        if (result.messages.length) {
+          conversation.messages = mergeMessages(conversation.messages, result.messages)
+        } else {
+          conversation.messages.push(
+            createLocalMessage('assistant', result.hintText, 'gameHint'),
+          )
+        }
+        this.refreshCurrentSummary()
+      } catch (error) {
+        this.messageError = error instanceof Error ? error.message : '提示获取失败'
+      } finally {
+        this.gameLoading = false
+      }
+    },
+
+    async exitGame() {
+      const conversation = this.currentConversation
+      const game = conversation?.game
+      if (!conversation || !game || this.gameLoading) return
+
+      this.gameLoading = true
+      this.messageError = ''
+      try {
+        const result = await gamesApi.end(game.id)
+        conversation.messages = mergeMessages(conversation.messages, result.messages)
+        conversation.game = null
+        this.refreshCurrentSummary()
+      } catch (error) {
+        this.messageError = error instanceof Error ? error.message : '退出游戏失败'
+      } finally {
+        this.gameLoading = false
+      }
+    },
+
+    setDraft(conversationId: string, text: string) {
+      this.drafts[conversationId] = text
+    },
+
+    clearDraft(conversationId: string) {
+      this.drafts[conversationId] = ''
+    },
+
+    refreshCurrentSummary() {
+      if (!this.currentConversation) return
+      this.currentConversation.updatedAt = Date.now()
+      this.upsertSummary(summaryFromDetail(this.currentConversation))
+    },
+
+    upsertSummary(summary: ConversationSummary) {
+      const exists = this.conversations.some((item) => item.id === summary.id)
+      this.conversations = exists
+        ? this.conversations.map((item) => (item.id === summary.id ? summary : item))
+        : [summary, ...this.conversations]
     },
   },
 })

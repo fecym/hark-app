@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { MessageCircleHeart, Plus, SlidersHorizontal } from '@lucide/vue'
+import { LoaderCircle, MessageCircleHeart, Plus, SlidersHorizontal } from '@lucide/vue'
 import AssistantPicker from '../components/AssistantPicker.vue'
 import ChatHeader from '../components/ChatHeader.vue'
 import Composer from '../components/Composer.vue'
@@ -10,6 +10,7 @@ import ConversationSidebar from '../components/ConversationSidebar.vue'
 import GameBar from '../components/GameBar.vue'
 import MessageList from '../components/MessageList.vue'
 import { useCatalog } from '../composables/useCatalog'
+import { ApiError } from '../services/http'
 import { useChatStore } from '../stores/chatStore'
 import type { AssistantKey } from '../types/chat'
 
@@ -18,27 +19,63 @@ const router = useRouter()
 const store = useChatStore()
 const catalog = useCatalog()
 const pickerOpen = ref(false)
+const routeReady = ref(false)
+const creatingConversation = ref(false)
 const conversation = computed(() => store.currentConversation)
+
+async function syncRoute(id: string | undefined) {
+  if (!id) {
+    store.clearCurrent()
+    return
+  }
+  if (store.currentConversation?.id === id) return
+
+  try {
+    await store.loadConversation(id)
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+      await router.replace('/')
+    }
+  }
+}
+
+onMounted(async () => {
+  void catalog.loadAssistants()
+  try {
+    await store.loadConversations()
+  } catch {
+    // 侧栏会展示加载错误和重试入口。
+  }
+  routeReady.value = true
+  const id = route.params.conversationId
+  await syncRoute(typeof id === 'string' ? id : undefined)
+})
 
 watch(
   () => route.params.conversationId,
-  (id) => {
-    if (typeof id !== 'string') return
-    const exists = store.conversations.some((item) => item.id === id)
-    if (exists) {
-      store.selectConversation(id)
-    } else {
-      void router.replace('/')
-    }
+  async (id) => {
+    if (!routeReady.value) return
+    await syncRoute(typeof id === 'string' ? id : undefined)
   },
-  { immediate: true },
 )
 
-function pickAssistant(key: AssistantKey) {
-  const preset = catalog.assistants.find((assistant) => assistant.key === key)
-  const id = store.createConversation(key, preset)
-  pickerOpen.value = false
-  void router.push(`/c/${id}`)
+onBeforeUnmount(() => {
+  void store.flushConfig()
+  store.stopStreaming()
+})
+
+async function pickAssistant(key: AssistantKey) {
+  if (creatingConversation.value) return
+  creatingConversation.value = true
+  try {
+    const id = await store.createConversation(key)
+    pickerOpen.value = false
+    await router.push(`/c/${id}`)
+  } catch {
+    // Store 已保存错误信息，保留选择器让用户重试。
+  } finally {
+    creatingConversation.value = false
+  }
 }
 
 function selectConversation(id: string) {
@@ -47,10 +84,21 @@ function selectConversation(id: string) {
     return
   }
   if (id === store.currentId) {
-    store.selectConversation(id)
+    store.sidebarOpen = false
     return
   }
   void router.push(`/c/${id}`)
+}
+
+async function deleteConversation(id: string) {
+  try {
+    const nextId = await store.removeConversation(id)
+    if (route.params.conversationId === id) {
+      await router.push(nextId ? `/c/${nextId}` : '/')
+    }
+  } catch {
+    // Store 错误会在侧栏显示。
+  }
 }
 </script>
 
@@ -73,6 +121,7 @@ function selectConversation(id: string) {
       <ConversationSidebar
         @new="pickerOpen = true"
         @select="selectConversation"
+        @delete="deleteConversation"
         @close="store.sidebarOpen = false"
       />
     </aside>
@@ -84,13 +133,35 @@ function selectConversation(id: string) {
         @open-config="store.configOpen = true"
       />
 
-      <template v-if="conversation">
+      <p
+        v-if="store.messageError && !store.configOpen"
+        class="border-b border-red-100 bg-red-50 px-4 py-2 text-center text-[11px] text-red-600"
+      >
+        {{ store.messageError }}
+      </p>
+
+      <div
+        v-if="store.loadingConversation"
+        class="flex flex-1 flex-col items-center justify-center gap-3 text-xs text-stone-400"
+      >
+        <LoaderCircle :size="22" class="animate-spin text-blue-500" />
+        正在加载会话…
+      </div>
+
+      <template v-else-if="conversation">
         <GameBar
-          v-if="conversation.game"
+          v-if="conversation.game?.status === 'active'"
           :game="conversation.game"
+          :loading="store.gameLoading"
+          @hint="store.requestGameHint"
           @exit="store.exitGame"
         />
-        <MessageList :conversation="conversation" />
+        <MessageList
+          :conversation="conversation"
+          :has-more="store.messagesHasMore"
+          :loading-older="store.loadingOlder"
+          @load-older="store.loadOlderMessages"
+        />
         <Composer :conversation="conversation" />
       </template>
 
@@ -106,6 +177,9 @@ function selectConversation(id: string) {
         </h2>
         <p class="mt-2 max-w-xs text-xs leading-6 text-stone-400">
           选一个助手，或者只是把此刻脑子里的一句话放下来。
+        </p>
+        <p v-if="store.error" class="mt-3 max-w-sm text-[11px] leading-5 text-red-500">
+          {{ store.error }}
         </p>
         <button
           type="button"
@@ -150,6 +224,8 @@ function selectConversation(id: string) {
 
     <AssistantPicker
       :open="pickerOpen"
+      :creating="creatingConversation"
+      :error="store.error"
       @close="pickerOpen = false"
       @pick="pickAssistant"
     />

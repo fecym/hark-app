@@ -13,11 +13,13 @@ const router = createRouter({
       path: '/',
       name: 'home',
       component: ChatView,
+      meta: { requiresAuth: true },
     },
     {
       path: '/c/:conversationId',
       name: 'conversation',
       component: ChatView,
+      meta: { requiresAuth: true },
     },
     {
       path: '/login',
@@ -53,8 +55,7 @@ const router = createRouter({
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
 
-  // 聊天页暂时允许游客访问，避免后端认证接口未完成时整个前端不可用。
-  // 登录、注册和需要登录的页面才在路由切换时等待认证检查。
+  // 会话、消息和游戏都属于用户私有数据，聊天页同样需要登录。
   if ((to.meta.guestOnly || to.meta.requiresAuth) && !auth.initialized) {
     await auth.bootstrap()
   }

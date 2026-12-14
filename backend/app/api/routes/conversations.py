@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from starlette.responses import JSONResponse
 
 from app.api.deps import ConversationServiceDep
+from app.schemas.ai_config import AIConfigUpdate
 from app.utils.auth import get_current_user, CurrentUserDep
 
 from app.schemas.conversation import (
@@ -67,7 +68,17 @@ async def update_conversation(
         service: ConversationServiceDep,
         current_user: CurrentUserDep
 ) -> JSONResponse:
-    return success_response(message="会话更新成功")
+    data = await service.update_conversation(conversation_id,current_user.id, payload)
+    return success_response(message="会话更新成功", data=data)
+
+@router.delete("/{conversation_id}")
+async def delete_conversation(
+        conversation_id: UUID,
+        service: ConversationServiceDep,
+        current_user: CurrentUserDep
+) -> JSONResponse:
+    data = await service.delete_conversation(current_user.id, conversation_id)
+    return success_response(message="会话删除成功", data=data)
 
 
 @router.get("/{conversation_id}/messages")
@@ -80,11 +91,12 @@ async def get_conversation_messages(
     data = await service.get_messages_by_conversation_id(conversation_id, cursor, limit)
     return success_response(message="会话消息查询成功", data=data)
 
-@router.get("/{conversation_id}/ai-config")
-async def get_conversation_ai_config(
+@router.patch("/{conversation_id}/ai-config")
+async def update_conversation_ai_config(
+        payload: AIConfigUpdate,
         conversation_id: UUID,
         service: ConversationServiceDep,
-        current_user: CurrentUserDep
 ) -> JSONResponse:
-    return success_response(message="获取会话 AI 配置成功")
+    data = await service.update_conversation_ai_config(payload, conversation_id)
+    return success_response(message="会话 AI 配置更新成功", data=data)
 

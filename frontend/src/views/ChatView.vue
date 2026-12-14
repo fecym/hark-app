@@ -90,6 +90,11 @@ function selectConversation(id: string) {
   void router.push(`/c/${id}`)
 }
 
+async function handleArchived(id: string, nextId: string | null) {
+  if (route.params.conversationId !== id) return
+  await router.push(nextId ? `/c/${nextId}` : '/')
+}
+
 async function deleteConversation(id: string) {
   try {
     const nextId = await store.removeConversation(id)
@@ -122,6 +127,7 @@ async function deleteConversation(id: string) {
         @new="pickerOpen = true"
         @select="selectConversation"
         @delete="deleteConversation"
+        @archived="handleArchived"
         @close="store.sidebarOpen = false"
       />
     </aside>

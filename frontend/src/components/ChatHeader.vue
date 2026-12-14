@@ -32,7 +32,7 @@ const assistant = computed(() =>
 
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2">
-        <h1 class="truncate text-[15px] font-semibold tracking-tight text-stone-800">
+        <h1 class="min-w-0 truncate text-[15px] font-semibold tracking-tight text-stone-800">
           {{ conversation?.title ?? '小记' }}
         </h1>
         <span

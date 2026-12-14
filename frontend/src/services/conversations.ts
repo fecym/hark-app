@@ -12,6 +12,8 @@ interface ConversationSummaryResponse {
   title: string
   assistantKey: AssistantKey
   status?: ConversationSummary['status']
+  titleSource?: ConversationSummary['titleSource']
+  titleGeneratedAt?: string | number | null
   lastMessageAt?: string | number | null
   messagePreview?: string | null
   createdAt: string | number
@@ -42,6 +44,14 @@ interface ConversationListResponse {
   hasMore?: boolean
 }
 
+export interface ConversationUpdateResult {
+  id: string
+  title: string
+  status?: ConversationSummary['status']
+  titleSource?: ConversationSummary['titleSource']
+  updatedAt: number
+}
+
 export interface AIConfigPatch {
   version: number
   aiName: string
@@ -65,6 +75,11 @@ function normalizeSummary(item: ConversationSummaryResponse): ConversationSummar
     title: item.title,
     assistantKey: item.assistantKey,
     status: item.status ?? 'active',
+    titleSource: item.titleSource ?? 'default',
+    titleGeneratedAt:
+      item.titleGeneratedAt === null || item.titleGeneratedAt === undefined
+        ? null
+        : toTimestamp(item.titleGeneratedAt),
     lastMessageAt:
       item.lastMessageAt === null || item.lastMessageAt === undefined
         ? null
@@ -128,12 +143,21 @@ export const conversationsApi = {
   async update(
     id: string,
     payload: { title?: string; status?: ConversationSummary['status'] },
-  ): Promise<ConversationSummary> {
-    const data = await apiFetch<ConversationSummaryResponse>(`/conversations/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    })
-    return normalizeSummary(data)
+  ): Promise<ConversationUpdateResult> {
+    const data = await apiFetch<Partial<ConversationSummaryResponse> & { id: string; title: string }>(
+      `/conversations/${id}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    )
+    return {
+      id: data.id,
+      title: data.title,
+      status: data.status,
+      titleSource: data.titleSource,
+      updatedAt: data.updatedAt ? toTimestamp(data.updatedAt) : Date.now(),
+    }
   },
 
   remove(id: string): Promise<null> {

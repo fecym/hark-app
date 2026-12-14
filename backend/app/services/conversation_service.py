@@ -1,7 +1,8 @@
-from sqlalchemy import select, func, tuple_
+from sqlalchemy import select, func, tuple_, update
 from fastapi import HTTPException
 from app.models import Conversation, AiConfigs, Message
 from app.models.message import MessageRole, MessageKind, MessageStatus
+from app.schemas import ai_config
 from app.schemas.ai_config import AIConfigOut
 from app.schemas.conversation import ConversationCreate, ConversationOut, ConversationBaseOut
 from app.schemas.message import MessageOut
@@ -129,10 +130,24 @@ class ConversationService:
 
         data = payload.model_dump(exclude_unset=True)
         for key, value in data.items():
+            if key == "title":
+                setattr(conversation, "title_source", "user")
             setattr(conversation, key, value)
         await self.db.commit()
         await self.db.refresh(conversation)
-        return conversation
+        return ConversationBaseOut.model_validate(conversation)
+
+    async def delete_conversation(self, user_id, conversation_id):
+        query = select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+        result = await self.db.execute(query)
+        conversation = result.scalar_one_or_none()
+        if not conversation:
+            raise HTTPException(status_code=200, detail="会话不存在")
+
+        stmt = update(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id).values(status='deleted', deleted_at=func.now())
+        res = await self.db.execute(stmt)
+        await self.db.commit()
+        return res.rowcount > 0
 
     async def get_list(self, user_id, *, limit=-1, offset=-1, status='active'):
         if limit == -1 and offset == -1:
@@ -192,3 +207,15 @@ class ConversationService:
             "list": items,
             "cursor": rows[-1].id if has_more else None,
         }
+
+    async def update_conversation_ai_config(self, payload, conversation_id):
+        stmt = select(AiConfigs).where(AiConfigs.conversation_id == conversation_id)
+        ai_configs = (await self.db.execute(stmt)).scalar_one_or_none()
+        if not ai_configs:
+            raise HTTPException(status_code=200, detail="AI 配置不存在")
+
+        for key, value in payload.model_dump(exclude_unset=True, exclude_none=True).items():
+            setattr(ai_configs, key, value)
+        await self.db.commit()
+        await self.db.refresh(ai_configs)
+        return AIConfigOut.model_validate(ai_configs)

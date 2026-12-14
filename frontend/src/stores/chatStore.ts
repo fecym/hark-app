@@ -34,6 +34,8 @@ export interface ChatState {
   configOpen: boolean
   configSaving: boolean
   configError: string
+  titleSaving: boolean
+  titleError: string
   gameLoading: boolean
   drafts: Record<string, string>
 }
@@ -138,6 +140,8 @@ export const useChatStore = defineStore('chat', {
     configOpen: false,
     configSaving: false,
     configError: '',
+    titleSaving: false,
+    titleError: '',
     gameLoading: false,
     drafts: {},
   }),
@@ -174,6 +178,7 @@ export const useChatStore = defineStore('chat', {
       this.error = ''
       this.messageError = ''
       this.configError = ''
+      this.titleError = ''
       this.currentId = id
 
       try {
@@ -236,16 +241,62 @@ export const useChatStore = defineStore('chat', {
       }
     },
 
+    async archiveConversation(id: string): Promise<string | null> {
+      this.error = ''
+      try {
+        await conversationsApi.update(id, { status: 'archived' })
+        this.conversations = this.conversations.filter((item) => item.id !== id)
+
+        if (this.currentId !== id) return this.currentId
+
+        this.clearCurrent()
+        return this.sortedConversations[0]?.id ?? null
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : '归档会话失败'
+        throw error
+      }
+    },
+
     async renameConversation(id: string, title: string) {
       const normalized = title.trim()
-      if (!normalized) return
-      const updated = await conversationsApi.update(id, { title: normalized })
-      this.conversations = this.conversations.map((item) =>
-        item.id === id ? updated : item,
-      )
-      if (this.currentConversation?.id === id) {
-        this.currentConversation.title = updated.title
-        this.currentConversation.updatedAt = updated.updatedAt
+      if (!normalized) {
+        this.titleError = '会话标题不能为空'
+        return
+      }
+
+      this.titleSaving = true
+      this.titleError = ''
+      try {
+        const updated = await conversationsApi.update(id, { title: normalized })
+        const existing =
+          this.conversations.find((item) => item.id === id) ??
+          (this.currentConversation?.id === id
+            ? summaryFromDetail(this.currentConversation)
+            : null)
+
+        if (existing) {
+          const merged: ConversationSummary = {
+            ...existing,
+            title: updated.title,
+            status: updated.status ?? existing.status,
+            titleSource: 'user',
+            updatedAt: updated.updatedAt,
+          }
+          this.conversations = this.conversations.some((item) => item.id === id)
+            ? this.conversations.map((item) => (item.id === id ? merged : item))
+            : [merged, ...this.conversations]
+        }
+
+        if (this.currentConversation?.id === id) {
+          this.currentConversation.title = updated.title
+          this.currentConversation.titleSource = 'user'
+          this.currentConversation.updatedAt = updated.updatedAt
+        }
+      } catch (error) {
+        this.titleError = error instanceof Error ? error.message : '会话标题修改失败'
+        throw error
+      } finally {
+        this.titleSaving = false
       }
     },
 
@@ -256,6 +307,7 @@ export const useChatStore = defineStore('chat', {
       this.messagesHasMore = false
       this.nextCursor = null
       this.configError = ''
+      this.titleError = ''
       this.messageError = ''
       this.sidebarOpen = false
       this.configOpen = false

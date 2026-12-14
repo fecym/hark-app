@@ -38,6 +38,8 @@ class ConversationBaseOut(BaseModel):
     title: str
     status: str
     last_message_at: datetime | None
+    title_source: str
+    title_generated_at: datetime | None
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None

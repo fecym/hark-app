@@ -51,6 +51,8 @@ export interface ConversationSummary {
   title: string
   assistantKey: AssistantKey
   status: 'active' | 'archived' | 'deleted'
+  titleSource?: 'default' | 'auto' | 'user'
+  titleGeneratedAt?: number | null
   lastMessageAt: number | null
   messagePreview: string | null
   createdAt: number

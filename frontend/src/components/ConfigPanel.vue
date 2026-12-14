@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { Gamepad2, LoaderCircle, Pencil, Plus, RotateCcw, Sparkles, Trash2, X } from '@lucide/vue'
 import { GAME_DEFINITIONS } from '../data/games'
 import { useCatalog } from '../composables/useCatalog'
-import { useChatStore } from '../stores/chatStore'
+import { useChatWorkspaceContext } from '../composables/useChatWorkspace'
 import type { Conversation, GameType, ToneTemplate } from '../types/chat'
 import ToneEditor from './ToneEditor.vue'
 
@@ -15,7 +15,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const store = useChatStore()
+const store = useChatWorkspaceContext()
 const catalog = useCatalog()
 const toneEditorOpen = ref(false)
 const editingTone = ref<ToneTemplate | null>(null)

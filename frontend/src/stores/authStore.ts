@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { authApi } from '../services/auth'
+import { getMe, login as loginRequest, logout as logoutRequest, register as registerRequest } from '../api/auth'
 import {
   clearAccessToken,
   getAccessToken,
@@ -52,7 +52,7 @@ export const useAuthStore = defineStore('auth', {
     async getUser() {
       this.loading = true
       try {
-        this.user = await authApi.me()
+        this.user = await getMe()
       } catch (e) {
         clearAccessToken()
         this.user = null
@@ -64,7 +64,7 @@ export const useAuthStore = defineStore('auth', {
     async login(payload: LoginInput) {
       this.loading = true
       try {
-        const session = await authApi.login(payload)
+        const session = await loginRequest(payload)
         setAccessToken(session.accessToken)
         this.user = session.user
         this.initialized = true
@@ -77,7 +77,7 @@ export const useAuthStore = defineStore('auth', {
     async register(payload: RegisterInput) {
       this.loading = true
       try {
-        const session = await authApi.register(payload)
+        const session = await registerRequest(payload)
         setAccessToken(session.accessToken)
         this.user = session.user
         this.initialized = true
@@ -90,7 +90,7 @@ export const useAuthStore = defineStore('auth', {
     async logout() {
       this.loading = true
       try {
-        if (getAccessToken()) await authApi.logout()
+        if (getAccessToken()) await logoutRequest()
       } catch {
         // 退出接口失败时，仍然清空前端登录态，避免界面卡死。
       } finally {

@@ -1,5 +1,5 @@
 import type { Assistant } from '../types/chat'
-import { apiFetch } from './http'
+import { apiFetch } from '../services/http'
 
 interface AssistantPresetResponse {
   id: string
@@ -34,14 +34,12 @@ function toAssistant(preset: AssistantPresetResponse): Assistant {
   }
 }
 
-export const assistantsApi = {
-  async list(): Promise<Assistant[]> {
-    const presets = await apiFetch<AssistantPresetResponse[]>('/assistants')
-    return presets.map(toAssistant)
-  },
+export async function listAssistants(): Promise<Assistant[]> {
+  const presets = await apiFetch<AssistantPresetResponse[]>('/assistants')
+  return presets.map(toAssistant)
+}
 
-  async get(key: string): Promise<Assistant> {
-    const preset = await apiFetch<AssistantPresetResponse>(`/assistants/${key}`)
-    return toAssistant(preset)
-  },
+export async function getAssistant(key: string): Promise<Assistant> {
+  const preset = await apiFetch<AssistantPresetResponse>(`/assistants/${key}`)
+  return toAssistant(preset)
 }

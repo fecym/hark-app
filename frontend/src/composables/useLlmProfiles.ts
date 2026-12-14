@@ -1,5 +1,5 @@
 import { reactive, ref } from 'vue'
-import { llmProfilesApi } from '../services/llmProfiles'
+import { createLlmProfile, deleteLlmProfile, getDefaultLlmProfile, setDefaultLlmProfile, updateLlmProfile } from '../api/llmProfiles'
 import type { LlmProfile, LlmProfileInput } from '../types/settings'
 
 export function useLlmProfiles() {
@@ -13,7 +13,7 @@ export function useLlmProfiles() {
     loading.value = true
     error.value = ''
     try {
-      profile.value = await llmProfilesApi.getDefault()
+      profile.value = await getDefaultLlmProfile()
     } catch (err) {
       error.value = err instanceof Error ? err.message : '模型配置加载失败'
     } finally {
@@ -26,11 +26,11 @@ export function useLlmProfiles() {
     error.value = ''
     message.value = ''
     try {
-      const created = await llmProfilesApi.create({
+      const created = await createLlmProfile({
         ...payload,
         isActive: true,
       })
-      profile.value = await llmProfilesApi.setDefault(created.id)
+      profile.value = await setDefaultLlmProfile(created.id)
       message.value = '模型配置已创建并设为默认'
       return profile.value
     } catch (err) {
@@ -50,7 +50,7 @@ export function useLlmProfiles() {
     error.value = ''
     message.value = ''
     try {
-      profile.value = await llmProfilesApi.update(profile.value.id, {
+      profile.value = await updateLlmProfile(profile.value.id, {
         ...payload,
         isActive: true,
       })
@@ -70,7 +70,7 @@ export function useLlmProfiles() {
     error.value = ''
     message.value = ''
     try {
-      await llmProfilesApi.remove(profile.value.id)
+      await deleteLlmProfile(profile.value.id)
       profile.value = null
       message.value = '模型配置已删除'
     } catch (err) {

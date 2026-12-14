@@ -1,9 +1,9 @@
 import { computed, reactive, ref } from 'vue'
 import { ASSISTANTS } from '../data/assistants'
 import { BUILTIN_TONES } from '../data/tones'
-import { assistantsApi } from '../services/assistants'
+import { listAssistants } from '../api/assistants'
 import { getAccessToken } from '../services/token'
-import { tonesApi, type ToneWriteInput } from '../services/tones'
+import { createTone as createToneRequest, deleteTone as deleteToneRequest, listTones, updateTone as updateToneRequest, type ToneWriteInput } from '../api/tones'
 import type { Assistant, ToneTemplate } from '../types/chat'
 
 /**
@@ -33,7 +33,7 @@ async function loadAssistants(force = false) {
   assistantsLoading.value = true
   assistantsError.value = ''
   try {
-    const data = await assistantsApi.list()
+    const data = await listAssistants()
     if (data.length) assistants.value = data
     assistantsLoaded.value = true
   } catch (error) {
@@ -58,7 +58,7 @@ async function loadTones(force = false) {
   tonesLoading.value = true
   tonesError.value = ''
   try {
-    const tones = await tonesApi.list()
+    const tones = await listTones()
     builtinTones.value = tones.filter((tone) => tone.isBuiltin)
     customTones.value = tones.filter((tone) => !tone.isBuiltin)
     tonesLoaded.value = true
@@ -70,20 +70,20 @@ async function loadTones(force = false) {
 }
 
 async function createTone(payload: ToneWriteInput) {
-  const tone = await tonesApi.create(payload)
+  const tone = await createToneRequest(payload)
   customTones.value = [tone, ...customTones.value]
   tonesLoaded.value = true
   return tone
 }
 
 async function updateTone(id: string, payload: ToneWriteInput) {
-  const tone = await tonesApi.update(id, payload)
+  const tone = await updateToneRequest(id, payload)
   customTones.value = customTones.value.map((item) => (item.id === id ? tone : item))
   return tone
 }
 
 async function deleteTone(id: string) {
-  await tonesApi.remove(id)
+  await deleteToneRequest(id)
   customTones.value = customTones.value.filter((tone) => tone.id !== id)
 }
 

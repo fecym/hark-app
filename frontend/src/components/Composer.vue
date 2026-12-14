@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { Send, Square } from '@lucide/vue'
-import { storeToRefs } from 'pinia'
-import { useChatStore } from '../stores/chatStore'
+import { useChatWorkspaceContext } from '../composables/useChatWorkspace'
 import type { Conversation } from '../types/chat'
 
 const props = defineProps<{
   conversation: Conversation
 }>()
 
-const store = useChatStore()
-const { streaming } = storeToRefs(store)
+const store = useChatWorkspaceContext()
+const streaming = computed(() => store.streaming)
 const composing = ref(false)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const maxLength = 4000

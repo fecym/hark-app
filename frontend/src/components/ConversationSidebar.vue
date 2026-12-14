@@ -14,7 +14,7 @@ import {
 } from '@lucide/vue'
 import { getAssistant } from '../data/assistants'
 import { formatRelativeTime } from '../lib/format'
-import { useChatStore } from '../stores/chatStore'
+import { useChatWorkspaceContext } from '../composables/useChatWorkspace'
 import type { ConversationSummary } from '../types/chat'
 import UserMenu from './UserMenu.vue'
 
@@ -26,7 +26,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const store = useChatStore()
+const store = useChatWorkspaceContext()
 const openMenuId = ref<string | null>(null)
 const editingId = ref<string | null>(null)
 const draftTitle = ref('')

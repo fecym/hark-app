@@ -4,7 +4,7 @@ import type {
   ConversationDetail,
   ConversationSummary,
 } from '../types/chat'
-import { apiFetch } from './http'
+import { apiFetch } from '../services/http'
 import { normalizeMessage } from './messages'
 
 interface ConversationSummaryResponse {
@@ -44,14 +44,6 @@ interface ConversationListResponse {
   hasMore?: boolean
 }
 
-export interface ConversationUpdateResult {
-  id: string
-  title: string
-  status?: ConversationSummary['status']
-  titleSource?: ConversationSummary['titleSource']
-  updatedAt: number
-}
-
 export interface AIConfigPatch {
   version: number
   aiName: string
@@ -60,6 +52,14 @@ export interface AIConfigPatch {
   toneKey: string | null
   toneText: string
   maxReplyLen: number
+}
+
+export interface ConversationUpdateResult {
+  id: string
+  title: string
+  status?: ConversationSummary['status']
+  titleSource?: ConversationSummary['titleSource']
+  updatedAt: number
 }
 
 function toTimestamp(value: string | number | null | undefined): number {
@@ -118,66 +118,69 @@ function normalizeDetail(item: ConversationDetailResponse): ConversationDetail {
   }
 }
 
-export const conversationsApi = {
-  async list(): Promise<ConversationSummary[]> {
-    const data = await apiFetch<ConversationListResponse | ConversationSummaryResponse[]>(
-      '/conversations?page=1&pageSize=50',
-    )
-    const items = Array.isArray(data) ? data : data.list
-    return items.map(normalizeSummary).sort((a, b) => b.updatedAt - a.updatedAt)
-  },
-
-  async get(id: string): Promise<ConversationDetail> {
-    const data = await apiFetch<ConversationDetailResponse>(`/conversations/${id}`)
-    return normalizeDetail(data)
-  },
-
-  async create(assistantKey: AssistantKey, title?: string): Promise<ConversationDetail> {
-    const data = await apiFetch<ConversationDetailResponse>('/conversations', {
-      method: 'POST',
-      body: JSON.stringify({ assistantKey, title: title || null }),
-    })
-    return normalizeDetail(data)
-  },
-
-  async update(
-    id: string,
-    payload: { title?: string; status?: ConversationSummary['status'] },
-  ): Promise<ConversationUpdateResult> {
-    const data = await apiFetch<Partial<ConversationSummaryResponse> & { id: string; title: string }>(
-      `/conversations/${id}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      },
-    )
-    return {
-      id: data.id,
-      title: data.title,
-      status: data.status,
-      titleSource: data.titleSource,
-      updatedAt: data.updatedAt ? toTimestamp(data.updatedAt) : Date.now(),
-    }
-  },
-
-  remove(id: string): Promise<null> {
-    return apiFetch<null>(`/conversations/${id}`, { method: 'DELETE' })
-  },
-
-  async updateAIConfig(id: string, payload: AIConfigPatch): Promise<AIConfig> {
-    const data = await apiFetch<AIConfigResponse>(`/conversations/${id}/ai-config`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    })
-    return normalizeAIConfig(data)
-  },
-
-  async resetAIConfig(id: string): Promise<AIConfig> {
-    const data = await apiFetch<AIConfigResponse>(
-      `/conversations/${id}/ai-config/reset`,
-      { method: 'POST' },
-    )
-    return normalizeAIConfig(data)
-  },
+export async function listConversations(): Promise<ConversationSummary[]> {
+  const data = await apiFetch<ConversationListResponse | ConversationSummaryResponse[]>(
+    '/conversations?page=1&pageSize=50',
+  )
+  const items = Array.isArray(data) ? data : data.list
+  // 保持后端返回顺序，避免前端按时间重复排序导致点击时列表跳动。
+  return items.map(normalizeSummary)
 }
 
+export async function getConversation(id: string): Promise<ConversationDetail> {
+  const data = await apiFetch<ConversationDetailResponse>(`/conversations/${id}`)
+  return normalizeDetail(data)
+}
+
+export async function createConversation(
+  assistantKey: AssistantKey,
+  title?: string,
+): Promise<ConversationDetail> {
+  const data = await apiFetch<ConversationDetailResponse>('/conversations', {
+    method: 'POST',
+    body: JSON.stringify({ assistantKey, title: title || null }),
+  })
+  return normalizeDetail(data)
+}
+
+export async function updateConversation(
+  id: string,
+  payload: { title?: string; status?: ConversationSummary['status'] },
+): Promise<ConversationUpdateResult> {
+  const data = await apiFetch<
+    Partial<ConversationSummaryResponse> & { id: string; title?: string }
+  >(`/conversations/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  return {
+    id: data.id,
+    title: data.title ?? payload.title ?? '',
+    status: data.status,
+    titleSource: data.titleSource,
+    updatedAt: data.updatedAt ? toTimestamp(data.updatedAt) : Date.now(),
+  }
+}
+
+export function deleteConversation(id: string): Promise<null> {
+  return apiFetch<null>(`/conversations/${id}`, { method: 'DELETE' })
+}
+
+export async function updateAIConfig(
+  id: string,
+  payload: AIConfigPatch,
+): Promise<AIConfig> {
+  const data = await apiFetch<AIConfigResponse>(`/conversations/${id}/ai-config`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  return normalizeAIConfig(data)
+}
+
+export async function resetAIConfig(id: string): Promise<AIConfig> {
+  const data = await apiFetch<AIConfigResponse>(
+    `/conversations/${id}/ai-config/reset`,
+    { method: 'POST' },
+  )
+  return normalizeAIConfig(data)
+}

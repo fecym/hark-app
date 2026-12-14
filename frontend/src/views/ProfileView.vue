@@ -15,7 +15,8 @@ import {
   Smartphone,
   UserRound,
 } from '@lucide/vue'
-import { authApi } from '../services/auth'
+import { changePassword as changePasswordRequest } from '../api/auth'
+import { updateProfile as updateProfileRequest } from '../api/users'
 import { ApiError } from '../services/http'
 import { useAuthStore } from '../stores/authStore'
 
@@ -79,7 +80,7 @@ async function saveProfile() {
   savingProfile.value = true
   try {
     if (!user.value) return
-    await authApi.updateProfile({
+    await updateProfileRequest({
       displayName: name,
       phone: phone.value.trim() || null,
     }, user.value.id)
@@ -112,7 +113,7 @@ async function changePassword() {
 
   savingPassword.value = true
   try {
-    await authApi.changePassword({
+    await changePasswordRequest({
       oldPassword: passwordForm.oldPassword,
       newPassword: passwordForm.newPassword,
     })

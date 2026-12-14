@@ -11,12 +11,12 @@ import GameBar from '../components/GameBar.vue'
 import MessageList from '../components/MessageList.vue'
 import { useCatalog } from '../composables/useCatalog'
 import { ApiError } from '../services/http'
-import { useChatStore } from '../stores/chatStore'
+import { provideChatWorkspace } from '../composables/useChatWorkspace'
 import type { AssistantKey } from '../types/chat'
 
 const route = useRoute()
 const router = useRouter()
-const store = useChatStore()
+const store = provideChatWorkspace()
 const catalog = useCatalog()
 const pickerOpen = ref(false)
 const routeReady = ref(false)
@@ -83,10 +83,10 @@ function selectConversation(id: string) {
     void router.push('/')
     return
   }
-  if (id === store.currentId) {
-    store.sidebarOpen = false
-    return
-  }
+  const isCurrent = id === store.currentId
+  // 立即高亮目标会话，避免等待详情请求完成才切换选中状态。
+  store.highlightConversation(id)
+  if (isCurrent) return
   void router.push(`/c/${id}`)
 }
 

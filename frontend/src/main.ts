@@ -3,7 +3,6 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import { useAuthStore } from './stores/authStore'
-import { useChatStore } from './stores/chatStore'
 import { UNAUTHORIZED_EVENT } from './services/token'
 import './index.css'
 
@@ -21,12 +20,9 @@ try {
 }
 
 const authStore = useAuthStore(pinia)
-const chatStore = useChatStore(pinia)
 window.addEventListener(UNAUTHORIZED_EVENT, () => {
   const current = router.currentRoute.value
   authStore.clearSession()
-  chatStore.clearCurrent()
-  chatStore.conversations = []
 
   if (current.name && current.name !== 'login') {
     void router.replace({

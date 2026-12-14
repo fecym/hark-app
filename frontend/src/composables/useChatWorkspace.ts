@@ -1,0 +1,853 @@
+import { computed, inject, provide, reactive, ref, type InjectionKey } from 'vue'
+import {
+  createConversation as createConversationRequest,
+  deleteConversation as deleteConversationRequest,
+  getConversation,
+  listConversations as listConversationRequest,
+  resetAIConfig,
+  updateAIConfig,
+  updateConversation,
+  type AIConfigPatch,
+} from '../api/conversations'
+import {
+  endGame,
+  getActiveGame,
+  requestGameHint as requestGameHintRequest,
+  startGame as startGameRequest,
+  submitGameAnswer as submitGameAnswerRequest,
+} from '../api/games'
+import {
+  listMessages,
+  normalizeMessage,
+  streamMessage,
+} from '../api/messages'
+import { ApiError } from '../services/http'
+import type {
+  AIConfig,
+  AssistantKey,
+  ChatMessage,
+  ConversationDetail,
+  ConversationSummary,
+  GameType,
+  MessagePage,
+  StreamingState,
+} from '../types/chat'
+
+function createClientId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID()
+  }
+  return `${Date.now()}_${Math.random().toString(16).slice(2)}`
+}
+
+function createLocalMessage(
+  role: ChatMessage['role'],
+  content: string,
+  kind: ChatMessage['kind'] = 'chat',
+  status: ChatMessage['status'] = 'completed',
+  clientMessageId: string | null = null,
+): ChatMessage {
+  return {
+    id: `local_${createClientId()}`,
+    role,
+    kind,
+    content,
+    status,
+    createdAt: Date.now(),
+    clientMessageId,
+  }
+}
+
+function sortMessages(items: ChatMessage[]): ChatMessage[] {
+  return [...items].sort((a, b) => a.createdAt - b.createdAt)
+}
+
+function mergeMessages(existing: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const result = [...existing]
+
+  for (const message of incoming) {
+    const index = result.findIndex(
+      (item) =>
+        item.id === message.id ||
+        (message.clientMessageId && item.clientMessageId === message.clientMessageId),
+    )
+    if (index >= 0) result[index] = message
+    else result.push(message)
+  }
+
+  return sortMessages(result)
+}
+
+function summaryFromDetail(detail: ConversationDetail): ConversationSummary {
+  const lastMessage = detail.messages.at(-1)
+  return {
+    id: detail.id,
+    title: detail.title,
+    assistantKey: detail.assistantKey,
+    status: detail.status,
+    titleSource: detail.titleSource,
+    titleGeneratedAt: detail.titleGeneratedAt,
+    lastMessageAt: lastMessage?.createdAt ?? detail.lastMessageAt,
+    messagePreview: lastMessage?.content.slice(0, 80) ?? detail.messagePreview,
+    createdAt: detail.createdAt,
+    updatedAt: detail.updatedAt,
+  }
+}
+
+function configPatch(config: AIConfig): AIConfigPatch {
+  return {
+    version: config.version,
+    aiName: config.aiName,
+    userName: config.userName,
+    toneTemplateId: config.toneTemplateId,
+    toneKey: config.toneKey,
+    toneText: config.toneText,
+    maxReplyLen: config.maxReplyLen,
+  }
+}
+
+function gameTypeFromText(text: string): GameType | null {
+  const aliases: Array<[RegExp, GameType]> = [
+    [/猜谜|谜语/, 'riddle'],
+    [/歇后语/, 'idiom'],
+    [/接下句|补诗/, 'poemNext'],
+    [/飞花令/, 'poemChain'],
+    [/急转弯/, 'brain'],
+  ]
+  return aliases.find(([pattern]) => pattern.test(text))?.[1] ?? null
+}
+
+export function useChatWorkspace() {
+  let streamController: AbortController | null = null
+  let configTimer: number | null = null
+
+  const conversations = ref<ConversationSummary[]>([])
+  const currentId = ref<string | null>(null)
+  const currentConversation = ref<ConversationDetail | null>(null)
+  const loadingConversations = ref(false)
+  const loadingConversation = ref(false)
+  const loadingOlder = ref(false)
+  const error = ref('')
+  const messageError = ref('')
+  const messagesHasMore = ref(false)
+  const nextCursor = ref<string | null>(null)
+  const streaming = ref<StreamingState | null>(null)
+  const sending = ref(false)
+  const sidebarOpen = ref(false)
+  const configOpen = ref(false)
+  const configSaving = ref(false)
+  const configError = ref('')
+  const titleSaving = ref(false)
+  const titleError = ref('')
+  const gameLoading = ref(false)
+  const drafts = ref<Record<string, string>>({})
+
+  // 列表顺序只由后端加载结果和明确的“新消息置顶”动作决定，点击会话不会重排。
+  const sortedConversations = computed(() => conversations.value)
+
+  async function loadConversations() {
+    loadingConversations.value = true
+    error.value = ''
+    try {
+      conversations.value = await listConversationRequest()
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '会话列表加载失败'
+      throw err
+    } finally {
+      loadingConversations.value = false
+    }
+  }
+
+  function highlightConversation(id: string) {
+    if (currentConversation.value?.id !== id) {
+      loadingConversation.value = true
+    }
+    currentId.value = id
+    sidebarOpen.value = false
+    configOpen.value = false
+  }
+
+  async function loadConversation(id: string, force = false) {
+    if (!force && currentConversation.value?.id === id) return
+    if (currentConversation.value && currentConversation.value.id !== id) {
+      stopStreaming()
+    }
+
+    await flushConfig()
+    loadingConversation.value = true
+    error.value = ''
+    messageError.value = ''
+    configError.value = ''
+    titleError.value = ''
+    currentId.value = id
+
+    try {
+      const [detail, messagePage, activeGame] = await Promise.all([
+        getConversation(id),
+        listMessages(id, { limit: 50 }),
+        getActiveGame(id),
+      ])
+
+      detail.messages = mergeMessages(detail.messages, messagePage.list)
+      detail.game = activeGame
+      currentConversation.value = detail
+      messagesHasMore.value = messagePage.hasMore
+      nextCursor.value = messagePage.nextCursor
+
+      if (!conversations.value.some((item) => item.id === id)) {
+        conversations.value = [summaryFromDetail(detail), ...conversations.value]
+      } else {
+        // 仅原地同步展示字段，不改变列表位置。
+        conversations.value = conversations.value.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                title: detail.title,
+                status: detail.status,
+                titleSource: detail.titleSource,
+                titleGeneratedAt: detail.titleGeneratedAt,
+                messagePreview: detail.messagePreview ?? item.messagePreview,
+              }
+            : item,
+        )
+      }
+    } catch (err) {
+      currentConversation.value = null
+      error.value = err instanceof Error ? err.message : '会话加载失败'
+      throw err
+    } finally {
+      loadingConversation.value = false
+    }
+  }
+
+  async function createConversation(
+    assistantKey: AssistantKey,
+    title?: string,
+  ): Promise<string> {
+    error.value = ''
+    try {
+      const detail = await createConversationRequest(assistantKey, title)
+      currentConversation.value = detail
+      currentId.value = detail.id
+      messagesHasMore.value = false
+      nextCursor.value = null
+      drafts.value[detail.id] = ''
+      conversations.value = [
+        summaryFromDetail(detail),
+        ...conversations.value.filter((item) => item.id !== detail.id),
+      ]
+      sidebarOpen.value = false
+      configOpen.value = false
+      return detail.id
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '创建会话失败'
+      throw err
+    }
+  }
+
+  async function removeConversation(id: string): Promise<string | null> {
+    error.value = ''
+    try {
+      await deleteConversationRequest(id)
+      conversations.value = conversations.value.filter((item) => item.id !== id)
+
+      if (currentId.value !== id) return currentId.value
+
+      clearCurrent()
+      return conversations.value[0]?.id ?? null
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '删除会话失败'
+      throw err
+    }
+  }
+
+  async function archiveConversation(id: string): Promise<string | null> {
+    error.value = ''
+    try {
+      await updateConversation(id, { status: 'archived' })
+      conversations.value = conversations.value.filter((item) => item.id !== id)
+
+      if (currentId.value !== id) return currentId.value
+
+      clearCurrent()
+      return conversations.value[0]?.id ?? null
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : '归档会话失败'
+      throw err
+    }
+  }
+
+  async function renameConversation(id: string, title: string) {
+    const normalized = title.trim()
+    if (!normalized) {
+      titleError.value = '会话标题不能为空'
+      return
+    }
+
+    titleSaving.value = true
+    titleError.value = ''
+    try {
+      const updated = await updateConversation(id, { title: normalized })
+      const existing =
+        conversations.value.find((item) => item.id === id) ??
+        (currentConversation.value?.id === id
+          ? summaryFromDetail(currentConversation.value)
+          : null)
+
+      if (existing) {
+        const merged: ConversationSummary = {
+          ...existing,
+          title: updated.title || normalized,
+          status: updated.status ?? existing.status,
+          titleSource: 'user',
+          updatedAt: updated.updatedAt,
+        }
+        conversations.value = conversations.value.some((item) => item.id === id)
+          ? conversations.value.map((item) => (item.id === id ? merged : item))
+          : [merged, ...conversations.value]
+      }
+
+      if (currentConversation.value?.id === id) {
+        currentConversation.value.title = updated.title || normalized
+        currentConversation.value.titleSource = 'user'
+        currentConversation.value.updatedAt = updated.updatedAt
+      }
+    } catch (err) {
+      titleError.value = err instanceof Error ? err.message : '会话标题修改失败'
+      throw err
+    } finally {
+      titleSaving.value = false
+    }
+  }
+
+  function clearCurrent() {
+    if (currentId.value) stopStreaming()
+    currentId.value = null
+    currentConversation.value = null
+    messagesHasMore.value = false
+    nextCursor.value = null
+    configError.value = ''
+    titleError.value = ''
+    messageError.value = ''
+    sidebarOpen.value = false
+    configOpen.value = false
+  }
+
+  async function loadOlderMessages() {
+    const conversation = currentConversation.value
+    if (!conversation || !messagesHasMore.value || loadingOlder.value) return
+
+    loadingOlder.value = true
+    try {
+      const page: MessagePage = await listMessages(conversation.id, {
+        cursor: nextCursor.value,
+        limit: 50,
+      })
+      conversation.messages = mergeMessages(conversation.messages, page.list)
+      messagesHasMore.value = page.hasMore
+      nextCursor.value = page.nextCursor
+    } catch (err) {
+      messageError.value =
+        err instanceof Error ? err.message : '更早消息加载失败'
+    } finally {
+      loadingOlder.value = false
+    }
+  }
+
+  function updatePersona(patch: Partial<AIConfig>) {
+    const conversation = currentConversation.value
+    if (!conversation) return
+
+    conversation.aiConfig = { ...conversation.aiConfig, ...patch }
+    configError.value = ''
+    scheduleConfigSave()
+  }
+
+  function scheduleConfigSave() {
+    if (configTimer !== null) window.clearTimeout(configTimer)
+    configTimer = window.setTimeout(() => {
+      configTimer = null
+      void saveAIConfig()
+    }, 500)
+  }
+
+  async function flushConfig() {
+    if (configTimer === null) return
+    window.clearTimeout(configTimer)
+    configTimer = null
+    await saveAIConfig()
+  }
+
+  async function saveAIConfig() {
+    const conversation = currentConversation.value
+    if (!conversation || configSaving.value) return
+
+    configSaving.value = true
+    configError.value = ''
+    const conversationId = conversation.id
+    try {
+      const updated = await updateAIConfig(
+        conversationId,
+        configPatch(conversation.aiConfig),
+      )
+      if (currentConversation.value?.id === conversationId) {
+        currentConversation.value.aiConfig = updated
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        configError.value = '配置已在其他页面修改，请刷新后重试'
+      } else {
+        configError.value = err instanceof Error ? err.message : 'AI 配置保存失败'
+      }
+    } finally {
+      configSaving.value = false
+    }
+  }
+
+  async function resetPersona() {
+    const conversation = currentConversation.value
+    if (!conversation) return
+
+    await flushConfig()
+    configSaving.value = true
+    configError.value = ''
+    try {
+      conversation.aiConfig = await resetAIConfig(conversation.id)
+    } catch (err) {
+      configError.value = err instanceof Error ? err.message : '恢复默认配置失败'
+    } finally {
+      configSaving.value = false
+    }
+  }
+
+  function stopStreaming() {
+    streamController?.abort()
+    streamController = null
+
+    const conversation = currentConversation.value
+    const activeStream = streaming.value
+    if (
+      conversation &&
+      activeStream &&
+      activeStream.conversationId === conversation.id &&
+      activeStream.assistantMessageId
+    ) {
+      conversation.messages = conversation.messages.map((message) =>
+        message.id === activeStream.assistantMessageId
+          ? { ...message, status: 'cancelled' }
+          : message,
+      )
+    }
+    streaming.value = null
+    sending.value = false
+  }
+
+  async function sendMessage(content: string) {
+    const text = content.trim()
+    const conversation = currentConversation.value
+    if (!text || !conversation || sending.value) return
+
+    clearDraft(conversation.id)
+    messageError.value = ''
+
+    if (conversation.game?.status === 'active') {
+      await submitGameAnswer(text)
+      return
+    }
+
+    const requestedGame = gameTypeFromText(text)
+    if (requestedGame) {
+      await startGame(requestedGame)
+      return
+    }
+
+    const clientMessageId = createClientId()
+    const optimistic = createLocalMessage(
+      'user',
+      text,
+      'chat',
+      'pending',
+      clientMessageId,
+    )
+    conversation.messages = mergeMessages(conversation.messages, [optimistic])
+    refreshCurrentSummary()
+    sending.value = true
+    streaming.value = {
+      conversationId: conversation.id,
+      userMessageId: optimistic.id,
+      assistantMessageId: null,
+    }
+
+    streamController = new AbortController()
+
+    try {
+      await streamMessage(
+        conversation.id,
+        { clientMessageId, content: text },
+        {
+          onMeta: (meta) => {
+            if (currentConversation.value?.id !== conversation.id) return
+            conversation.messages = conversation.messages.map((message) =>
+              message.id === optimistic.id
+                ? {
+                    ...message,
+                    id: meta.userMessageId,
+                    status: 'completed',
+                  }
+                : message,
+            )
+
+            if (
+              meta.assistantMessageId &&
+              !conversation.messages.some(
+                (message) => message.id === meta.assistantMessageId,
+              )
+            ) {
+              conversation.messages.push(
+                createLocalMessage('assistant', '', 'chat', 'streaming'),
+              )
+              const placeholder = conversation.messages.at(-1)!
+              placeholder.id = meta.assistantMessageId
+            }
+            if (streaming.value) {
+              streaming.value.userMessageId = meta.userMessageId
+              streaming.value.assistantMessageId = meta.assistantMessageId
+            }
+          },
+          onDelta: (delta) => {
+            if (currentConversation.value?.id !== conversation.id) return
+            const assistantId = streaming.value?.assistantMessageId
+            if (!assistantId) return
+            conversation.messages = conversation.messages.map((message) =>
+              message.id === assistantId
+                ? { ...message, content: message.content + delta, status: 'streaming' }
+                : message,
+            )
+          },
+          onDone: (done) => {
+            if (currentConversation.value?.id !== conversation.id) return
+            conversation.messages = conversation.messages.map((message) =>
+              message.id === done.messageId
+                ? { ...message, status: done.status }
+                : message,
+            )
+            refreshCurrentSummary()
+          },
+          onSnapshot: (payload) => {
+            applyMessageSnapshot(conversation.id, payload, clientMessageId)
+          },
+        },
+        streamController.signal,
+      )
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return
+      }
+
+      const assistantId = streaming.value?.assistantMessageId
+      if (assistantId) {
+        conversation.messages = conversation.messages.map((message) =>
+          message.id === assistantId
+            ? {
+                ...message,
+                status: 'failed',
+                content: message.content || '回复生成失败，请稍后重试。',
+              }
+            : message,
+        )
+      } else {
+        conversation.messages.push(
+          createLocalMessage(
+            'assistant',
+            '回复生成失败，请稍后重试。',
+            'chat',
+            'failed',
+          ),
+        )
+      }
+      messageError.value = err instanceof Error ? err.message : '消息发送失败'
+    } finally {
+      streamController = null
+      streaming.value = null
+      sending.value = false
+      refreshCurrentSummary()
+    }
+  }
+
+  function applyMessageSnapshot(
+    conversationId: string,
+    payload: unknown,
+    clientMessageId: string,
+  ) {
+    const conversation = currentConversation.value
+    if (!conversation || conversation.id !== conversationId) return
+    const data = payload as {
+      userMessage?: unknown
+      assistantMessage?: unknown
+      messages?: unknown[]
+    }
+
+    const incoming: ChatMessage[] = []
+    if (data.messages) {
+      incoming.push(
+        ...data.messages.map((item) =>
+          normalizeMessage(item as Parameters<typeof normalizeMessage>[0]),
+        ),
+      )
+    }
+    if (data.userMessage) {
+      incoming.push(
+        normalizeMessage(
+          data.userMessage as Parameters<typeof normalizeMessage>[0],
+        ),
+      )
+    }
+    if (data.assistantMessage) {
+      incoming.push(
+        normalizeMessage(
+          data.assistantMessage as Parameters<typeof normalizeMessage>[0],
+        ),
+      )
+    }
+
+    const localUser = conversation.messages.find(
+      (message) => message.clientMessageId === clientMessageId,
+    )
+    if (localUser && incoming.length) {
+      conversation.messages = conversation.messages.filter(
+        (message) => message.id !== localUser.id,
+      )
+    }
+    conversation.messages = mergeMessages(conversation.messages, incoming)
+    refreshCurrentSummary()
+  }
+
+  async function startGame(type: GameType) {
+    const conversation = currentConversation.value
+    if (
+      !conversation ||
+      conversation.game?.status === 'active' ||
+      gameLoading.value
+    ) {
+      return
+    }
+
+    gameLoading.value = true
+    messageError.value = ''
+    try {
+      const result = await startGameRequest(conversation.id, type)
+      conversation.game = result.gameSession
+      conversation.messages = mergeMessages(conversation.messages, result.messages)
+      refreshCurrentSummary()
+      configOpen.value = false
+    } catch (err) {
+      messageError.value = err instanceof Error ? err.message : '游戏启动失败'
+    } finally {
+      gameLoading.value = false
+    }
+  }
+
+  async function submitGameAnswer(answer: string) {
+    const conversation = currentConversation.value
+    const game = conversation?.game
+    if (
+      !conversation ||
+      !game ||
+      game.status !== 'active' ||
+      gameLoading.value
+    ) {
+      return
+    }
+
+    const clientMessageId = createClientId()
+    const optimistic = createLocalMessage(
+      'user',
+      answer,
+      'gameAnswer',
+      'pending',
+      clientMessageId,
+    )
+    conversation.messages = mergeMessages(conversation.messages, [optimistic])
+    gameLoading.value = true
+    messageError.value = ''
+
+    try {
+      const result = await submitGameAnswerRequest(game.id, {
+        clientMessageId,
+        answer,
+      })
+      conversation.game = result.gameSession
+      if (result.messages.length) {
+        conversation.messages = mergeMessages(conversation.messages, result.messages)
+      } else {
+        conversation.messages = conversation.messages.map((message) =>
+          message.clientMessageId === clientMessageId
+            ? { ...message, status: 'completed' }
+            : message,
+        )
+        conversation.messages.push(
+          createLocalMessage(
+            'assistant',
+            result.isCorrect
+              ? `答对了${result.correctAnswer ? `，答案是「${result.correctAnswer}」` : ''}。`
+              : `还差一点，答案是「${result.correctAnswer ?? '再想想'}」。`,
+            'gameResult',
+          ),
+        )
+        if (result.nextRound) {
+          conversation.messages.push(
+            createLocalMessage(
+              'assistant',
+              result.nextRound.promptText,
+              'gameQuestion',
+            ),
+          )
+        }
+      }
+      refreshCurrentSummary()
+    } catch (err) {
+      conversation.messages = conversation.messages.map((message) =>
+        message.clientMessageId === clientMessageId
+          ? { ...message, status: 'failed' }
+          : message,
+      )
+      messageError.value = err instanceof Error ? err.message : '答案提交失败'
+    } finally {
+      gameLoading.value = false
+    }
+  }
+
+  async function requestGameHint() {
+    const conversation = currentConversation.value
+    const game = conversation?.game
+    if (
+      !conversation ||
+      !game ||
+      game.status !== 'active' ||
+      gameLoading.value
+    ) {
+      return
+    }
+
+    gameLoading.value = true
+    messageError.value = ''
+    try {
+      const result = await requestGameHintRequest(game.id)
+      conversation.game = result.gameSession
+      if (result.messages.length) {
+        conversation.messages = mergeMessages(conversation.messages, result.messages)
+      } else {
+        conversation.messages.push(
+          createLocalMessage('assistant', result.hintText, 'gameHint'),
+        )
+      }
+      refreshCurrentSummary()
+    } catch (err) {
+      messageError.value = err instanceof Error ? err.message : '提示获取失败'
+    } finally {
+      gameLoading.value = false
+    }
+  }
+
+  async function exitGame() {
+    const conversation = currentConversation.value
+    const game = conversation?.game
+    if (!conversation || !game || gameLoading.value) return
+
+    gameLoading.value = true
+    messageError.value = ''
+    try {
+      const result = await endGame(game.id)
+      conversation.messages = mergeMessages(conversation.messages, result.messages)
+      conversation.game = null
+      refreshCurrentSummary()
+    } catch (err) {
+      messageError.value = err instanceof Error ? err.message : '退出游戏失败'
+    } finally {
+      gameLoading.value = false
+    }
+  }
+
+  function setDraft(conversationId: string, text: string) {
+    drafts.value[conversationId] = text
+  }
+
+  function clearDraft(conversationId: string) {
+    drafts.value[conversationId] = ''
+  }
+
+  function refreshCurrentSummary() {
+    const conversation = currentConversation.value
+    if (!conversation) return
+    conversation.updatedAt = Date.now()
+    const summary = summaryFromDetail(conversation)
+    // 只有产生新消息时才把会话明确移到顶部，点击会话不会触发这个函数。
+    conversations.value = [
+      summary,
+      ...conversations.value.filter((item) => item.id !== summary.id),
+    ]
+  }
+
+  return reactive({
+    conversations,
+    sortedConversations,
+    currentId,
+    currentConversation,
+    loadingConversations,
+    loadingConversation,
+    loadingOlder,
+    error,
+    messageError,
+    messagesHasMore,
+    nextCursor,
+    streaming,
+    sending,
+    sidebarOpen,
+    configOpen,
+    configSaving,
+    configError,
+    titleSaving,
+    titleError,
+    gameLoading,
+    drafts,
+    loadConversations,
+    highlightConversation,
+    loadConversation,
+    createConversation,
+    removeConversation,
+    archiveConversation,
+    renameConversation,
+    clearCurrent,
+    loadOlderMessages,
+    updatePersona,
+    flushConfig,
+    saveAIConfig,
+    resetPersona,
+    stopStreaming,
+    sendMessage,
+    startGame,
+    submitGameAnswer,
+    requestGameHint,
+    exitGame,
+    setDraft,
+    clearDraft,
+  })
+}
+
+export type ChatWorkspace = ReturnType<typeof useChatWorkspace>
+
+const CHAT_WORKSPACE_KEY: InjectionKey<ChatWorkspace> = Symbol('chatWorkspace')
+
+export function provideChatWorkspace(): ChatWorkspace {
+  const workspace = useChatWorkspace()
+  provide(CHAT_WORKSPACE_KEY, workspace)
+  return workspace
+}
+
+export function useChatWorkspaceContext(): ChatWorkspace {
+  const workspace = inject(CHAT_WORKSPACE_KEY)
+  if (!workspace) {
+    throw new Error('useChatWorkspaceContext must be used inside ChatView')
+  }
+  return workspace
+}

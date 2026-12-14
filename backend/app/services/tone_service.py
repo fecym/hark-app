@@ -2,10 +2,10 @@
 
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import ConflictError, ForbiddenError, ResourceNotFoundError
 from app.models.tone import ToneTemplate
 from app.schemas.tone import ToneWriteInput
 
@@ -85,10 +85,15 @@ class ToneService:
         await self.db.delete(tone)
         await self.db.commit()
 
-    async def get_tone_by_key(self, tone_key: str, user_id: UUID) -> ToneTemplate:
+    async def get_tone_by_key(
+        self,
+        tone_key: str,
+        user_id: UUID,
+    ) -> ToneTemplate | None:
         result = await self.db.execute(
             select(ToneTemplate).where(
                 ToneTemplate.key == tone_key,
+                ToneTemplate.is_active.is_(True),
                 or_(
                     ToneTemplate.is_builtin.is_(True),
                     ToneTemplate.owner_user_id == user_id,
@@ -96,12 +101,8 @@ class ToneService:
             )
         )
         tone = result.scalar_one_or_none()
-        if tone is None:
-            raise HTTPException(
-                status_code=status.HTTP_200_OK,
-                detail="语气模板不存在",
-            )
         return tone
+
     async def _ensure_name_available(
         self,
         name: str,
@@ -121,10 +122,7 @@ class ToneService:
 
         result = await self.db.execute(query)
         if result.scalar_one_or_none() is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="已有同名语气模板",
-            )
+            raise ConflictError("已有同名语气模板")
 
     async def _get_owned_custom_tone(
         self,
@@ -136,13 +134,7 @@ class ToneService:
         )
         tone = result.scalar_one_or_none()
         if tone is None:
-            raise HTTPException(
-                status_code=status.HTTP_200_OK,
-                detail="语气模板不存在",
-            )
+            raise ResourceNotFoundError("语气模板不存在")
         if tone.is_builtin or tone.owner_user_id != user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="无权修改该语气模板",
-            )
+            raise ForbiddenError("无权修改该语气模板")
         return tone

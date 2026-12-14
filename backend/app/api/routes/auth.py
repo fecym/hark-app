@@ -1,8 +1,7 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from starlette.responses import JSONResponse
 
 from app.api.deps import UserServiceDep
-from app.core.exceptions import UserAlreadyExistsError
 from app.schemas.user import AuthLogin, AuthSessionOut, UpdatePasswordRequest, UserCreate, UserOut
 from app.utils.auth import CurrentUserDep
 from app.utils.response import success_response
@@ -12,13 +11,7 @@ router = APIRouter()
 
 @router.post("/register")
 async def register(payload: UserCreate, service: UserServiceDep) -> JSONResponse:
-    try:
-        user = await service.create_user(payload)
-    except UserAlreadyExistsError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="这个邮箱已经被使用了",
-        ) from exc
+    user = await service.create_user(payload)
 
     return success_response(
         data=UserOut.model_validate(user),

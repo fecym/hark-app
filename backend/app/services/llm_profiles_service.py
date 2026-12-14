@@ -2,7 +2,6 @@
 
 from uuid import UUID
 
-from fastapi import HTTPException, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +10,7 @@ from app.core.crypto import (
     encrypt_api_key,
     get_api_key_last4,
 )
+from app.core.exceptions import ConflictError, ResourceNotFoundError
 from app.models.llm_profiles import LLMProfile
 from app.schemas.llm_profile import LLMProfileCreate, LLMProfileUpdate
 
@@ -46,10 +46,7 @@ class LLMProfilesService:
             )
         )
         if exists.scalar_one_or_none() is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="模型配置名称已存在",
-            )
+            raise ConflictError("模型配置名称已存在")
 
         ciphertext, last4 = self._encrypt_optional_api_key(payload.api_key)
         profile = LLMProfile(
@@ -164,10 +161,7 @@ class LLMProfilesService:
         result = await self.db.execute(query)
         profile = result.scalar_one_or_none()
         if profile is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="模型配置不存在",
-            )
+            raise ResourceNotFoundError("模型配置不存在")
         return profile
 
     @staticmethod

@@ -1,17 +1,16 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, Query
 from starlette.responses import JSONResponse
 
 from app.api.deps import ConversationServiceDep
 from app.schemas.ai_config import AIConfigUpdate
-from app.utils.auth import get_current_user, CurrentUserDep
-
 from app.schemas.conversation import (
     ConversationCreate,
     ConversationUpdate,
-    MessageCreate,
 )
+from app.utils.auth import CurrentUserDep, get_current_user
 from app.utils.response import success_response
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
@@ -43,8 +42,8 @@ async def create_conversation(
 async def page_conversations(
         service: ConversationServiceDep,
         current_user: CurrentUserDep,
-        page: int = Query(default=1, title="Page number"),
-        page_size: int = Query(default=50, title="Page size"),
+        page: Annotated[int, Query(title="Page number")] = 1,
+        page_size: Annotated[int, Query(title="Page size")] = 50,
 ) -> JSONResponse:
     offset = (page - 1) * page_size
     total = await service.get_count(current_user.id, limit=page_size, offset=offset)
@@ -85,8 +84,8 @@ async def delete_conversation(
 async def get_conversation_messages(
         conversation_id: UUID,
         service: ConversationServiceDep,
-        cursor: UUID | None = Query(None, description="上一页最后一条消息的 id"),
-        limit: int = Query(default=20, title="分页限制", ge=1, le=100),
+        cursor: Annotated[UUID | None, Query(description="上一页最后一条消息的 id")] = None,
+        limit: Annotated[int, Query(title="分页限制", ge=1, le=100)] = 20,
 ) -> JSONResponse:
     data = await service.get_messages_by_conversation_id(conversation_id, cursor, limit)
     return success_response(message="会话消息查询成功", data=data)

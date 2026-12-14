@@ -1,3 +1,4 @@
+import { ErrorCode } from './errorCodes'
 import { ApiError, API_BASE_URL, apiFetch } from '../services/http'
 import {
   clearAccessToken,
@@ -103,11 +104,12 @@ async function throwResponseError(response: Response): Promise<never> {
     notifyUnauthorized()
   }
 
-  const record = payload as { message?: string; code?: number } | null
+  const record = payload as { message?: string; code?: number; data?: unknown } | null
   throw new ApiError(
     record?.message || `消息发送失败（${response.status}）`,
     response.status,
     record?.code,
+    record?.data,
   )
 }
 
@@ -166,7 +168,7 @@ export async function streamMessage(
       data?: unknown
       message?: string
     }
-    if (typeof body.code === 'number' && body.code !== 0) {
+    if (typeof body.code === 'number' && body.code !== ErrorCode.SUCCESS) {
       throw new ApiError(body.message || '消息发送失败', response.status, body.code)
     }
     handlers.onSnapshot?.(body.data ?? body)

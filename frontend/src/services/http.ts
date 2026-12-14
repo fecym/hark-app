@@ -1,3 +1,4 @@
+import { ErrorCode } from '../api/errorCodes'
 import {
   clearAccessToken,
   getAccessToken,
@@ -15,12 +16,19 @@ export interface ApiEnvelope<T> {
 export class ApiError extends Error {
   status: number
   code?: number | string
+  data?: unknown
 
-  constructor(message: string, status: number, code?: number | string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: number | string,
+    data?: unknown,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.data = data
   }
 }
 
@@ -92,6 +100,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       message,
       response.status,
       isApiEnvelope(payload) ? payload.code : undefined,
+      isApiEnvelope(payload) ? payload.data : undefined,
     )
   }
 
@@ -103,11 +112,12 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     throw new ApiError('后端响应格式不正确', response.status, 'INVALID_RESPONSE')
   }
 
-  if (payload.code !== 0) {
+  if (payload.code !== ErrorCode.SUCCESS) {
     throw new ApiError(
       payload.message || '请求失败，请稍后重试',
       response.status,
       payload.code,
+      payload.data,
     )
   }
 

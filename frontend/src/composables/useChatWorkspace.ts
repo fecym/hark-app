@@ -21,6 +21,7 @@ import {
   normalizeMessage,
   streamMessage,
 } from '../api/messages'
+import { ErrorCode } from '../api/errorCodes'
 import { ApiError } from '../services/http'
 import type {
   AIConfig,
@@ -394,7 +395,10 @@ export function useChatWorkspace() {
         currentConversation.value.aiConfig = updated
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
+      if (
+        err instanceof ApiError &&
+        (err.code === ErrorCode.VERSION_CONFLICT || err.status === 409)
+      ) {
         configError.value = '配置已在其他页面修改，请刷新后重试'
       } else {
         configError.value = err instanceof Error ? err.message : 'AI 配置保存失败'

@@ -1,15 +1,17 @@
 import logging
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import security
+from app.core.error_codes import ErrorCode
 from app.core.exceptions import (
-    InvalidCredentialsError,
-    UserAlreadyExistsError,
-    UserNotFoundError,
+    AppError,
+    BusinessRuleError,
+    ConflictError,
+    ResourceNotFoundError,
+    UnauthorizedError,
 )
 from app.models.user import User, UserToken
 from app.repositories.user_repository import UserRepository
@@ -33,7 +35,7 @@ class UserService:
         email = str(payload.email).strip().lower()
 
         if await self.repository.get_by_username(email):
-            raise UserAlreadyExistsError(email)
+            raise ConflictError("这个邮箱已经被使用了")
 
         try:
             user = await self.repository.create(
@@ -50,7 +52,7 @@ class UserService:
             # 其它 NOT NULL、外键等完整性错误必须继续抛出，不能伪装成重复邮箱。
             message = str(exc.orig).lower()
             if "unique" in message or "users.email" in message:
-                raise UserAlreadyExistsError(email) from exc
+                raise ConflictError("这个邮箱已经被使用了") from exc
             raise
 
     async def get_token_by_user_id(self, user_id: UUID):
@@ -64,7 +66,11 @@ class UserService:
             updated =  await self.repository.update_token_by_user_id(user_id, token, meta)
             if updated:
                 return await self.get_token_by_user_id(user_id)
-            raise HTTPException(status_code=500, detail="token 更新失败")
+            raise AppError(
+                code=ErrorCode.INTERNAL_ERROR,
+                message="登录状态创建失败，请稍后重试",
+                status_code=500,
+            )
 
         user_token = UserToken(
             user_id=user_id,
@@ -81,14 +87,14 @@ class UserService:
         user = await self.repository.get_by_username(username)
         if not user or not security.verify_password(password, user.password):
             # 不区分账号不存在和密码错误，统一返回 401。
-            raise InvalidCredentialsError()
+            raise UnauthorizedError("用户名或密码不正确")
         token = await self.create_token(user.id)
         return token, user
 
     async def get_user(self, user_id: UUID) -> User:
         user = await self.repository.get_by_id(user_id)
         if user is None:
-            raise UserNotFoundError(str(user_id))
+            raise ResourceNotFoundError("用户不存在", data={"userId": str(user_id)})
         return user
 
     async def list_users(self, *, limit: int, offset: int) -> list[User]:
@@ -101,10 +107,18 @@ class UserService:
         # 不打印密码哈希或明文密码。只记录非敏感的业务日志。
         logger.info("changing password user_id=%s", user.id)
         if not security.verify_password(payload.old_password, user.password):
-            raise HTTPException(status_code=400, detail="旧密码错误")
+            raise BusinessRuleError(
+                "旧密码错误",
+                code=ErrorCode.INVALID_OLD_PASSWORD,
+                status_code=400,
+            )
 
         if payload.new_password == payload.old_password:
-            raise HTTPException(status_code=400, detail="新密码不能与旧密码相同")
+            raise BusinessRuleError(
+                "新密码不能与旧密码相同",
+                code=ErrorCode.PASSWORD_UNCHANGED,
+                status_code=400,
+            )
 
         user.password = security.hash_password(payload.new_password)
         self.db.add(user)

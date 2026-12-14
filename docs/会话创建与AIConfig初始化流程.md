@@ -195,7 +195,7 @@ tone_text = (
 
 ```json
 {
-  "code": 409,
+  "code": 40903,
   "data": null,
   "message": "尚未配置默认模型，请先前往设置页配置"
 }

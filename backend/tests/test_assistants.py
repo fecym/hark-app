@@ -44,11 +44,11 @@ def test_get_assistant_by_key() -> None:
     assert found.json()["data"]["key"] == "listen"
     assert found.json()["data"]["name"] == "树洞"
 
-    assert missing.status_code == 404
+    assert missing.status_code == 200
     assert missing.json() == {
-        "code": 404,
+        "code": 0,
         "data": None,
-        "message": "助手不存在",
+        "message": "获取助手成功",
     }
 
 

@@ -26,9 +26,9 @@ async def list_assistants(service: AssistantServiceDep):
 
 @router.get("/{assistant_key}")
 async def get_assistant(assistant_key: str, service: AssistantServiceDep):
-    """按 key 查询一个启用中的助手。"""
-    assistant = await service.get_assistant_by_key(assistant_key)
+    """按 key 查询启用助手；没有数据时返回 code=0、data=null。"""
+    assistant = await service.find_assistant_by_key(assistant_key)
     return success_response(
-        data=_assistant_out(assistant),
+        data=_assistant_out(assistant) if assistant is not None else None,
         message="获取助手成功",
     )

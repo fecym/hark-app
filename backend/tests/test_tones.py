@@ -80,6 +80,7 @@ def test_builtin_and_custom_tone_crud() -> None:
             },
         )
         assert duplicate.status_code == 409
+        assert duplicate.json()["code"] == 40901
         assert duplicate.json()["message"] == "已有同名语气模板"
 
         updated = client.patch(
@@ -103,6 +104,7 @@ def test_builtin_and_custom_tone_crud() -> None:
             },
         )
         assert forbidden.status_code == 403
+        assert forbidden.json()["code"] == 40301
 
         listed_again = client.get("/api/tones", headers=headers)
         assert len(listed_again.json()["data"]) == 7
@@ -119,6 +121,7 @@ def test_builtin_and_custom_tone_crud() -> None:
             },
         )
         assert other_forbidden.status_code == 403
+        assert other_forbidden.json()["code"] == 40301
 
         deleted = client.delete(f"/api/tones/{custom_id}", headers=headers)
         assert deleted.status_code == 200

@@ -1,10 +1,12 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.error_codes import ErrorCode
+from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.db.session import get_db
 from app.models.user import User
 from app.repositories.user_repository import get_user_by_token
@@ -34,17 +36,12 @@ async def get_current_user(
     - token 有效：返回对应用户。
     """
     if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="请先登录",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise UnauthorizedError("请先登录", code=ErrorCode.UNAUTHORIZED)
 
     if credentials.scheme.lower() != "bearer" or not credentials.credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="认证方式不正确",
-            headers={"WWW-Authenticate": "Bearer"},
+        raise UnauthorizedError(
+            "认证方式不正确",
+            code=ErrorCode.INVALID_AUTH_SCHEME,
         )
 
     # 当前实现每次受保护请求查询一次数据库：
@@ -52,10 +49,9 @@ async def get_current_user(
     # HTTPBearer 负责解析请求头；数据库查询负责失效校验和用户状态校验。
     user = await get_user_by_token(db, credentials.credentials)
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="登录已失效，请重新登录",
-            headers={"WWW-Authenticate": "Bearer"},
+        raise UnauthorizedError(
+            "登录已失效，请重新登录",
+            code=ErrorCode.TOKEN_INVALID,
         )
 
     return user
@@ -79,10 +75,7 @@ async def get_current_self_user(
     路由函数不需要再重复写 if current_user.id != user_id。
     """
     if current_user.id != user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="无权访问其他用户信息",
-        )
+        raise ForbiddenError("无权访问其他用户信息")
     return current_user
 
 

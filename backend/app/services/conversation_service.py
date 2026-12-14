@@ -1,12 +1,12 @@
-from sqlalchemy import select, func, tuple_, update
-from fastapi import HTTPException
-from app.models import Conversation, AiConfigs, Message
-from app.models.message import MessageRole, MessageKind, MessageStatus
-from app.schemas import ai_config
-from app.schemas.ai_config import AIConfigOut
-from app.schemas.conversation import ConversationCreate, ConversationOut, ConversationBaseOut
-from app.schemas.message import MessageOut
+from sqlalchemy import func, select, tuple_, update
 
+from app.core.error_codes import ErrorCode
+from app.core.exceptions import BusinessRuleError, ResourceNotFoundError
+from app.models import AiConfigs, Conversation, Message
+from app.models.message import MessageKind, MessageRole, MessageStatus
+from app.schemas.ai_config import AIConfigOut
+from app.schemas.conversation import ConversationBaseOut, ConversationCreate, ConversationOut
+from app.schemas.message import MessageOut
 
 # 新建会话
 #   -> 用户选择助手
@@ -117,22 +117,23 @@ class ConversationService:
                 ai_config=AIConfigOut.model_validate(ai_configs),
                 messages=[MessageOut.model_validate(greeting)],
             ).model_dump(by_alias=True, mode="json")
-        except Exception as e:
+        except Exception:
             await self.db.rollback()
-            raise HTTPException(status_code=500, detail=str(e))
+            raise
 
     async def update_conversation(self, conversation_id, user_id, payload):
         query = select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id)
         result = await self.db.execute(query)
         conversation = result.scalar_one_or_none()
         if not conversation:
-            raise HTTPException(status_code=200, detail="会话不存在")
+            raise ResourceNotFoundError("会话不存在")
 
-        data = payload.model_dump(exclude_unset=True)
-        for key, value in data.items():
-            if key == "title":
-                setattr(conversation, "title_source", "user")
-            setattr(conversation, key, value)
+        fields = payload.model_fields_set
+        if "title" in fields and payload.title is not None:
+            conversation.title = payload.title
+            conversation.title_source = "user"
+        if "status" in fields and payload.status is not None:
+            conversation.status = payload.status
         await self.db.commit()
         await self.db.refresh(conversation)
         return ConversationBaseOut.model_validate(conversation)
@@ -142,7 +143,7 @@ class ConversationService:
         result = await self.db.execute(query)
         conversation = result.scalar_one_or_none()
         if not conversation:
-            raise HTTPException(status_code=200, detail="会话不存在")
+            raise ResourceNotFoundError("会话不存在")
 
         stmt = update(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id).values(status='deleted', deleted_at=func.now())
         res = await self.db.execute(stmt)
@@ -172,10 +173,12 @@ class ConversationService:
         query = select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id)
         result = (await self.db.execute(query)).scalar_one_or_none()
         if not result:
-            raise HTTPException(status_code=400, detail="会话不存在")
+            raise ResourceNotFoundError("会话不存在")
         # 查询AI配置
         ai_conf_query = select(AiConfigs).where(AiConfigs.conversation_id == conversation_id)
-        ai_configs = (await self.db.execute(ai_conf_query)).scalar_one()
+        ai_configs = (await self.db.execute(ai_conf_query)).scalar_one_or_none()
+        if ai_configs is None:
+            raise ResourceNotFoundError("会话 AI 配置不存在")
         # 查询消息
         # messages_query = select(Message).where(Message.conversation_id == conversation_id)
         # messages = (await self.db.execute(messages_query)).scalars().all()
@@ -195,7 +198,10 @@ class ConversationService:
         if cursor:
             cursor_msg = await self.db.get(Message, cursor)
             if not cursor_msg or cursor_msg.conversation_id != conversation_id:
-                raise HTTPException(status_code=400, detail="无效 cursor")
+                raise BusinessRuleError(
+                    "无效的分页游标",
+                    code=ErrorCode.INVALID_CURSOR,
+                )
 
             query = query.where(tuple_(Message.created_at, Message.id) < (cursor_msg.created_at, cursor_msg.id))
 
@@ -212,7 +218,7 @@ class ConversationService:
         stmt = select(AiConfigs).where(AiConfigs.conversation_id == conversation_id)
         ai_configs = (await self.db.execute(stmt)).scalar_one_or_none()
         if not ai_configs:
-            raise HTTPException(status_code=200, detail="AI 配置不存在")
+            raise ResourceNotFoundError("会话 AI 配置不存在")
 
         for key, value in payload.model_dump(exclude_unset=True, exclude_none=True).items():
             setattr(ai_configs, key, value)

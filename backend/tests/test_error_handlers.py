@@ -45,7 +45,7 @@ def test_http_and_validation_errors_use_envelope() -> None:
 
     assert http_response.status_code == 400
     assert http_response.json() == {
-        "code": 400,
+        "code": 40000,
         "data": None,
         "message": "请求不合法",
     }
@@ -53,7 +53,7 @@ def test_http_and_validation_errors_use_envelope() -> None:
 
     assert validation_response.status_code == 422
     validation_body = validation_response.json()
-    assert validation_body["code"] == 422
+    assert validation_body["code"] == 42200
     assert validation_body["message"] == "请求参数校验失败"
     assert validation_body["data"]["errors"]
     assert "input" not in validation_body["data"]["errors"][0]
@@ -91,7 +91,7 @@ def test_production_errors_hide_internal_details(monkeypatch) -> None:
 
     assert unhandled.status_code == 500
     assert unhandled.json() == {
-        "code": 500,
+        "code": 50000,
         "data": None,
         "message": "服务器内部错误，请稍后重试",
     }
@@ -99,14 +99,14 @@ def test_production_errors_hide_internal_details(monkeypatch) -> None:
 
     assert integrity.status_code == 409
     assert integrity.json() == {
-        "code": 409,
+        "code": 40901,
         "data": None,
         "message": "数据冲突，请检查后重试",
     }
 
     assert database.status_code == 503
     assert database.json() == {
-        "code": 503,
+        "code": 50301,
         "data": None,
         "message": "数据库暂时不可用，请稍后重试",
     }
@@ -124,11 +124,11 @@ def test_route_not_found_and_method_not_allowed_use_envelope() -> None:
         method_not_allowed = client.post("/only-get")
 
     assert not_found.status_code == 404
-    assert not_found.json()["code"] == 404
+    assert not_found.json()["code"] == 40400
     assert not_found.json()["data"] is None
     assert not_found.json()["message"] == "Not Found"
 
     assert method_not_allowed.status_code == 405
-    assert method_not_allowed.json()["code"] == 405
+    assert method_not_allowed.json()["code"] == 40500
     assert method_not_allowed.json()["data"] is None
     assert method_not_allowed.json()["message"] == "Method Not Allowed"

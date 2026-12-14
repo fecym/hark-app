@@ -45,7 +45,7 @@ def test_user_requires_bearer_token() -> None:
         unauthorized = client.get(f"/api/users/{user_id}")
         assert unauthorized.status_code == 401
         assert unauthorized.json() == {
-            "code": 401,
+            "code": 40101,
             "data": None,
             "message": "请先登录",
         }
@@ -67,7 +67,7 @@ def test_user_requires_bearer_token() -> None:
         )
         assert forbidden.status_code == 403
         assert forbidden.json() == {
-            "code": 403,
+            "code": 40301,
             "data": None,
             "message": "无权访问其他用户信息",
         }
@@ -82,7 +82,7 @@ def test_user_requires_bearer_token() -> None:
         )
         assert duplicate.status_code == 409
         assert duplicate.json() == {
-            "code": 409,
+            "code": 40901,
             "data": None,
             "message": "这个邮箱已经被使用了",
         }
@@ -116,7 +116,7 @@ def test_invalid_login_returns_401_not_404(monkeypatch) -> None:
     for response in (wrong_password, missing_user):
         assert response.status_code == 401
         assert response.json() == {
-            "code": 401,
+            "code": 40101,
             "data": None,
             "message": "用户名或密码不正确",
         }

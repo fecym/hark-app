@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.services.assistant_service import AssistantService
+from app.services.conversation_service import ConversationService
 from app.services.llm_profiles_service import LLMProfilesService
 from app.services.tone_service import ToneService
 from app.services.user_service import UserService
@@ -43,9 +44,11 @@ UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 def get_llm_profiles_service(db: DbSession) -> LLMProfilesService:
     return LLMProfilesService(db)
 
+
 LLMProfilesServiceDep = Annotated[LLMProfilesService, Depends(get_llm_profiles_service)]
 
 
+# 助手预设
 def get_assistant_service(db: DbSession) -> AssistantService:
     return AssistantService(db)
 
@@ -56,8 +59,21 @@ AssistantServiceDep = Annotated[
 ]
 
 
+# 内置风格
 def get_tone_service(db: DbSession) -> ToneService:
     return ToneService(db)
 
 
 ToneServiceDep = Annotated[ToneService, Depends(get_tone_service)]
+
+
+# 会话
+def get_conversation_service(
+        db: DbSession,
+        assistant_service: AssistantServiceDep,
+        tone_service: ToneServiceDep
+) -> ConversationService:
+    return ConversationService(db, assistant_service, tone_service)
+
+
+ConversationServiceDep = Annotated[ConversationService, Depends(get_conversation_service)]

@@ -10,5 +10,6 @@ from app.models.llm_profiles import LLMProfile
 from app.models.tone import ToneTemplate
 from app.models.user import User
 from app.models.conversation import Conversation
+from app.models.message import Message
 
-__all__ = ['Conversation', 'AiConfigs', 'AssistantPreset', 'LLMProfile', 'ToneTemplate', 'User']
+__all__ = ['Message','Conversation', 'AiConfigs', 'AssistantPreset', 'LLMProfile', 'ToneTemplate', 'User']

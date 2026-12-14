@@ -31,7 +31,7 @@ class AssistantService:
         assistant = result.scalar_one_or_none()
         if assistant is None:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=status.HTTP_200_OK,
                 detail="助手不存在",
             )
         return assistant

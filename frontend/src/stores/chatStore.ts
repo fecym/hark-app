@@ -180,7 +180,8 @@ export const useChatStore = defineStore('chat', {
         const [detail, messagePage, activeGame] = await Promise.all([
           conversationsApi.get(id),
           messagesApi.list(id, { limit: 50 }),
-          gamesApi.getActive(id),
+          Promise.resolve({} as any)
+          // gamesApi.getActive(id),
         ])
 
         detail.messages = mergeMessages(detail.messages, messagePage.list)
@@ -202,6 +203,7 @@ export const useChatStore = defineStore('chat', {
       this.error = ''
       try {
         const detail = await conversationsApi.create(assistantKey, title)
+        console.log(detail, '======')
         this.currentConversation = detail
         this.currentId = detail.id
         this.messagesHasMore = false
@@ -212,6 +214,7 @@ export const useChatStore = defineStore('chat', {
         this.configOpen = false
         return detail.id
       } catch (error) {
+        console.log(error, '=======')
         this.error = error instanceof Error ? error.message : '创建会话失败'
         throw error
       }

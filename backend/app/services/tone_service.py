@@ -85,6 +85,23 @@ class ToneService:
         await self.db.delete(tone)
         await self.db.commit()
 
+    async def get_tone_by_key(self, tone_key: str, user_id: UUID) -> ToneTemplate:
+        result = await self.db.execute(
+            select(ToneTemplate).where(
+                ToneTemplate.key == tone_key,
+                or_(
+                    ToneTemplate.is_builtin.is_(True),
+                    ToneTemplate.owner_user_id == user_id,
+                ),
+            )
+        )
+        tone = result.scalar_one_or_none()
+        if tone is None:
+            raise HTTPException(
+                status_code=status.HTTP_200_OK,
+                detail="语气模板不存在",
+            )
+        return tone
     async def _ensure_name_available(
         self,
         name: str,
@@ -120,7 +137,7 @@ class ToneService:
         tone = result.scalar_one_or_none()
         if tone is None:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=status.HTTP_200_OK,
                 detail="语气模板不存在",
             )
         if tone.is_builtin or tone.owner_user_id != user_id:

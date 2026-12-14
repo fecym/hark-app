@@ -25,9 +25,13 @@ class Conversation(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False, comment="所属用户")
     assistant_preset_id: Mapped[UUID] = mapped_column(ForeignKey("assistant_presets.id"), nullable=False,
                                                       comment="来源助手预设", index=True)
-    title: Mapped[str] = mapped_column(String(100), nullable=False, comment="会话标题")
+    title: Mapped[str] = mapped_column(String(100), nullable=True, comment="会话标题")
     status: Mapped[str] = mapped_column(String(20), nullable=False, comment="会话状态: active/archived/deleted",
                                         default="active")
+
+    title_source: Mapped[str] = mapped_column(String(20), nullable=False, comment="标题来源: user/auto/default", default="default")
+    title_generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, comment="标题生成时间")
+
     last_message_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True, comment="列表排序")
     deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True, comment="软删除时间")
     archived_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True, comment="归档时间")

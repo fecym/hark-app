@@ -1,0 +1,194 @@
+from sqlalchemy import select, func, tuple_
+from fastapi import HTTPException
+from app.models import Conversation, AiConfigs, Message
+from app.models.message import MessageRole, MessageKind, MessageStatus
+from app.schemas.ai_config import AIConfigOut
+from app.schemas.conversation import ConversationCreate, ConversationOut, ConversationBaseOut
+from app.schemas.message import MessageOut
+
+
+# 新建会话
+#   -> 用户选择助手
+#   -> 开启事务
+#       1. 创建 Conversation
+#          初始 title = AssistantPreset.name
+#          title_source = default
+#       2. flush 获取 conversation.id
+#       3. 创建 AIConfig
+#          - AssistantPreset 默认人格
+#          - 默认 ToneTemplate
+#          - version = 1
+#       4. 创建 greeting Message
+#       5. 更新 last_message_at
+#   -> commit
+#   -> 返回 Conversation + AIConfig + greeting
+#
+# 用户发送第一条消息
+#   -> 保存 user Message
+#   -> 判断 title_source
+#       - default：根据第一条用户消息生成正式标题
+#       - user：用户手动改过标题，不自动覆盖
+#       - auto：已经生成过，不重复生成
+#   -> 返回 AI 回复
+
+
+# 标题更新流程
+# 创建会话：
+#   title = assistant.name
+#   title_source = default
+#   title_generated_at = null
+#   在同一个事务内创建 Conversation + AIConfig + greeting
+#
+# 用户提前修改标题：
+#   title_source = user
+#   后续永不自动生成
+#
+# 用户第一次提问且没有提前改名：
+#   保存用户消息
+#   生成 AI 回复
+#   根据第一条用户消息生成标题
+#   条件更新 title_source = auto
+#   title_generated_at = now
+#
+# 之后：
+#   title_source = auto
+#   或 title_generated_at 有值
+#   不再自动修改标题
+
+
+class ConversationService:
+    def __init__(self, db, assistant_service, tone_service):
+        self.db = db
+        self.assistant_service = assistant_service
+        self.tone_service = tone_service
+
+    # 我们业务是不先进行会话：而是创建会话 -> 选择助手 -> 事务 [ 创建会话 -> 创建 ai 配置(组装助手和默认 tone) ] -> 给用户打招呼 -> 生成默认标题，用户开始询问消息后生成新的标题
+
+    async def create_conversation(self, payload: ConversationCreate, user_id):
+        assistant_data = await self.assistant_service.get_assistant_by_key(payload.assistant_key)
+        tone_data = await self.tone_service.get_tone_by_key(assistant_data.default_tone_key, user_id)
+
+        try:
+            conversation = Conversation(
+                title=payload.title or assistant_data.name,
+                title_source="default",
+                title_generated_at=None,
+                user_id=user_id,
+                status='active',
+                assistant_preset_id=assistant_data.id
+            )
+            self.db.add(conversation)
+
+            # 执行 INSERT，但暂不 commit，此时 conversation.id 已经有值
+            await self.db.flush()
+            ai_configs = AiConfigs(
+                conversation_id=conversation.id,
+                assistant_preset_version=assistant_data.version,
+                assistant_system_prompt=assistant_data.system_prompt,
+                ai_name=assistant_data.default_ai_name,
+                user_name=assistant_data.default_user_name,
+                tone_template_id=tone_data.id if tone_data else None,
+                tone_key=assistant_data.default_tone_key,
+                tone_text=tone_data.description if tone_data else assistant_data.default_tone_text,
+                max_reply_len=assistant_data.default_max_reply_len,
+                version=1,
+            )
+            self.db.add(ai_configs)
+
+            greeting = Message(
+                conversation_id=conversation.id,
+                role=MessageRole.assistant,
+                kind=MessageKind.greeting,
+                content=assistant_data.greeting,
+                status=MessageStatus.completed,
+            )
+            self.db.add(greeting)
+            await self.db.flush()  # 回填 greeting.created_at
+            conversation.last_message_at = greeting.created_at
+
+            await self.db.commit()
+            await self.db.refresh(conversation)
+            base = ConversationBaseOut.model_validate(conversation)
+            return ConversationOut(
+                # 不要把 ORM 整个塞进去，显式挑字段，或用 model_validate
+                # **ConversationOut.model_validate(conversation).model_dump(by_alias=False),
+                **base.model_dump(by_alias=False),  # snake_case，populate_by_name 能接
+                ai_config=AIConfigOut.model_validate(ai_configs),
+                messages=[MessageOut.model_validate(greeting)],
+            ).model_dump(by_alias=True, mode="json")
+        except Exception as e:
+            await self.db.rollback()
+            raise HTTPException(status_code=500, detail=str(e))
+
+    async def update_conversation(self, conversation_id, user_id, payload):
+        query = select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+        result = await self.db.execute(query)
+        conversation = result.scalar_one_or_none()
+        if not conversation:
+            raise HTTPException(status_code=200, detail="会话不存在")
+
+        data = payload.model_dump(exclude_unset=True)
+        for key, value in data.items():
+            setattr(conversation, key, value)
+        await self.db.commit()
+        await self.db.refresh(conversation)
+        return conversation
+
+    async def get_list(self, user_id, *, limit=-1, offset=-1, status='active'):
+        if limit == -1 and offset == -1:
+            stmt = select(Conversation).where(Conversation.user_id == user_id, Conversation.status == status)
+        else:
+            stmt = select(Conversation).where(Conversation.user_id == user_id, Conversation.status == status).offset(
+                offset).limit(limit)
+
+        result = await self.db.execute(stmt)
+        return result.scalars().all()
+
+    async def get_count(self, user_id, *, limit=-1, offset=-1, status='active'):
+        if limit == -1 and offset == -1:
+            stmt = select(func.count()).where(Conversation.user_id == user_id, Conversation.status == status)
+        else:
+            stmt = select(func.count()).where(Conversation.user_id == user_id, Conversation.status == status).offset(
+                offset).limit(limit)
+        result = await self.db.execute(stmt)
+        return result.scalar()
+
+    async def get_conversation_by_id(self, user_id, conversation_id):
+        query = select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+        result = (await self.db.execute(query)).scalar_one_or_none()
+        if not result:
+            raise HTTPException(status_code=400, detail="会话不存在")
+        # 查询AI配置
+        ai_conf_query = select(AiConfigs).where(AiConfigs.conversation_id == conversation_id)
+        ai_configs = (await self.db.execute(ai_conf_query)).scalar_one()
+        # 查询消息
+        # messages_query = select(Message).where(Message.conversation_id == conversation_id)
+        # messages = (await self.db.execute(messages_query)).scalars().all()
+        return ConversationOut(
+            **ConversationBaseOut.model_validate(result).model_dump(by_alias=False),
+            ai_config=AIConfigOut.model_validate(ai_configs),
+            # messages=[MessageOut.model_validate(message) for message in messages],
+        ).model_dump(by_alias=True, mode="json")
+
+    async def get_messages_by_conversation_id(self, conversation_id, cursor, limit):
+        # MessageHistoryList
+        # cursor 使用消息 id
+        query = select(Message).where(Message.conversation_id == conversation_id).order_by(
+            Message.created_at.desc(), Message.id.desc()
+        ).limit(limit + 1)
+
+        if cursor:
+            cursor_msg = await self.db.get(Message, cursor)
+            if not cursor_msg or cursor_msg.conversation_id != conversation_id:
+                raise HTTPException(status_code=400, detail="无效 cursor")
+
+            query = query.where(tuple_(Message.created_at, Message.id) < (cursor_msg.created_at, cursor_msg.id))
+
+        rows = (await self.db.execute(query)).scalars().all()
+        has_more = len(rows) > limit
+        items = [MessageOut.model_validate(msg) for msg in rows[:limit]]
+        return {
+            "hasMore": has_more,
+            "list": items,
+            "cursor": rows[-1].id if has_more else None,
+        }

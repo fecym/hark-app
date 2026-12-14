@@ -4,6 +4,8 @@
 
 > 如果对 Python 原生注解、`Annotated` 和 FastAPI 自动注入的区别不熟悉，建议先阅读：[Python类型注解与FastAPI依赖注入.md](./Python类型注解与FastAPI依赖注入.md)。
 
+> 关于 Route、Service、Repository 的取舍，以及 ConversationService 如何调用 AssistantService、ToneService 和 LLMProfilesService，见：[后端Service分层与跨模块调用规范.md](./后端Service分层与跨模块调用规范.md)。
+
 ---
 
 ## 1. 结论先行

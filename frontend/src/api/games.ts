@@ -117,7 +117,7 @@ export async function startGame(
 
 export async function submitGameAnswer(
   gameSessionId: string,
-  payload: { clientMessageId: string; answer: string },
+  payload: { clientMessageId: string; answer: string; roundId?: string },
 ): Promise<GameAnswerResult> {
   const data = await apiFetch<GameResponse>(
     `/game-sessions/${gameSessionId}/answers`,

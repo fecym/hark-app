@@ -7,6 +7,7 @@ from app.db.session import get_db
 from app.llm import LLMClient
 from app.services.assistant_service import AssistantService
 from app.services.conversation_service import ConversationService
+from app.services.game_service import GameService
 from app.services.generation_lifecycle import GenerationLifecycle
 from app.services.llm_profiles_service import LLMProfilesService
 from app.services.send_message_service import SendMessageService
@@ -81,6 +82,21 @@ def get_conversation_service(
 
 
 ConversationServiceDep = Annotated[ConversationService, Depends(get_conversation_service)]
+
+
+# 小游戏服务需要数据库会话和会话服务：
+# - db 用来创建 GameSession/GameRound/Message 并管理事务；
+# - conversation_service 用来校验会话是否属于当前用户。
+# FastAPI 会先解析 Depends 中的 DbSession 和 ConversationServiceDep，
+# 再把实例传进这个工厂函数，路由里只写 service: GameServiceDep 即可。
+def get_game_service(
+    db: DbSession,
+    conversation_service: ConversationServiceDep,
+) -> GameService:
+    return GameService(db, conversation_service)
+
+
+GameServiceDep = Annotated[GameService, Depends(get_game_service)]
 
 
 def get_llm_client() -> LLMClient:

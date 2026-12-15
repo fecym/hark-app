@@ -11,9 +11,9 @@ AI 情绪陪伴聊天应用，前后端在同一个仓库中：
 
 ## 当前范围
 
-已实现：认证与用户、助手预设、内置/自定义语气、用户级 LLM Profile、会话与 1:1 AIConfig、消息同步/SSE、GenerationRun 和自动标题。
+已实现：认证与用户、助手预设、内置/自定义语气、用户级 LLM Profile、会话与 1:1 AIConfig、消息同步/SSE、GenerationRun、自动标题，以及小游戏第一版（5 类固定题库、答题、提示、计分、退出和刷新恢复）。
 
-尚未完成或待对齐：小游戏后端、消息重试/重新生成、AIConfig reset 与 version 乐观锁校验，以及少量前后端契约差异。详见 [开发顺序与学习路线.md](./docs/开发顺序与学习路线.md)。
+尚未完成或待对齐：消息重试/重新生成、AIConfig reset 与 version 乐观锁校验，以及少量前后端契约差异。详见 [开发顺序与学习路线.md](./docs/开发顺序与学习路线.md)。
 
 ## 目录
 
@@ -63,9 +63,10 @@ uv sync
 # 数据库结构由 Alembic 创建
 uv run alembic upgrade head
 
-# 写入内置助手和内置语气
+# 写入内置助手、内置语气和小游戏题库
 uv run python -m app.scripts.seed_assistants
 uv run python -m app.scripts.seed_tones
+uv run python -m app.scripts.seed_game_prompts
 
 uv run uvicorn app.main:app --reload
 ```

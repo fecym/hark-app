@@ -284,7 +284,7 @@ function onMaxReplyInput(event: Event) {
             v-for="[type, game] in GAME_ENTRIES"
             :key="type"
             type="button"
-            :disabled="Boolean(conversation.game) || store.gameLoading"
+            :disabled="conversation.game?.status === 'active' || store.gameLoading"
             class="rounded-lg border border-stone-200 bg-white px-2.5 py-2 text-left transition hover:border-amber-200 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-40"
             @click="store.startGame(type)"
           >

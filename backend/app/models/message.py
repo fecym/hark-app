@@ -1,12 +1,13 @@
+from collections.abc import Callable
 from enum import Enum
-from typing import Any, Callable
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import String, Text, ForeignKey, JSON, UniqueConstraint, Enum as SAEnum
+from sqlalchemy import JSON, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-
 
 # | 字段                | 类型        | 约束                          | 说明                                         |
 # | ------------------- | ----------- | ----------------------------- | -------------------------------------------- |
@@ -32,6 +33,10 @@ class MessageKind(str, Enum):
     chat = "chat"
     greeting = "greeting"
     game_question = "gameQuestion"
+    game_answer = "gameAnswer"
+    game_hint = "gameHint"
+    game_result = "gameResult"
+    game_summary = "gameSummary"
 
 
 class MessageStatus(str, Enum):
@@ -51,6 +56,27 @@ class Message(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     conversation_id: Mapped[UUID] = mapped_column(ForeignKey("conversations.id"), nullable=False, comment="所属会话")
+    # 游戏消息的关联；普通聊天消息这两个字段为空。
+    game_session_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "game_sessions.id",
+            name="fk_messages_game_session_id_game_sessions",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+        index=True,
+        comment="所属游戏局",
+    )
+    game_round_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "game_rounds.id",
+            name="fk_messages_game_round_id_game_rounds",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+        index=True,
+        comment="所属游戏轮次",
+    )
     role: Mapped[MessageRole] = mapped_column(SAEnum(
         MessageRole,
         native_enum=False,

@@ -20,7 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.error_codes import ErrorCode
 from app.core.exceptions import AppError, BusinessRuleError, ConflictError
 from app.llm.types import LLMMessage, LLMResult
-from app.models import AiConfigs, Conversation, GenerationRun, Message
+from app.models import AiConfigs, Conversation, GameSession, GenerationRun, Message
+from app.models.game import GameSessionStatus
 from app.models.llm_profiles import LLMProfile
 from app.models.message import MessageKind, MessageRole, MessageStatus
 from app.schemas.conversation import MessageCreate
@@ -101,10 +102,11 @@ class GenerationLifecycle:
 
         1. 输入校验、会话归属和 active 状态检查；
         2. clientMessageId 幂等检查；
-        3. 同会话 running GenerationRun 并发检查；
-        4. 读取 AIConfig、默认 LLM Profile 并解密 API Key；
-        5. T1：保存 user Message、assistant 占位和 GenerationRun；
-        6. 构建 system prompt + 最近已完成聊天上下文。
+        3. 同会话是否正在进行小游戏；
+        4. 同会话 running GenerationRun 并发检查；
+        5. 读取 AIConfig、默认 LLM Profile 并解密 API Key；
+        6. T1：保存 user Message、assistant 占位和 GenerationRun；
+        7. 构建 system prompt + 最近已完成聊天上下文。
 
         返回两类结果：
         - ExistingGenerationResult：同一 clientMessageId 已存在，直接重放；
@@ -128,6 +130,9 @@ class GenerationLifecycle:
         if existing is not None:
             return ExistingGenerationResult(result=existing)
 
+        # 游戏进行中时，用户输入应该走答题接口，不能悄悄变成普通聊天消息。
+        # 幂等重放放在这一步之前，因此旧消息重试不会被新开的游戏拦截。
+        await self._ensure_no_active_game(conversation_id)
         await self._ensure_no_running_generation(conversation_id)
         ai_config, profile, api_key = await self._resolve_generation_config(
             conversation_id,
@@ -226,6 +231,22 @@ class GenerationLifecycle:
                 code=ErrorCode.PRECONDITION_FAILED,
             )
         return conversation
+
+    async def _ensure_no_active_game(self, conversation_id: UUID) -> None:
+        """游戏进行中禁止走普通聊天，避免两条业务链路同时写入同一会话。"""
+        active_game_id = await self.db.scalar(
+            select(GameSession.id)
+            .where(
+                GameSession.conversation_id == conversation_id,
+                GameSession.status == GameSessionStatus.active.value,
+            )
+            .limit(1)
+        )
+        if active_game_id is not None:
+            raise ConflictError(
+                "当前会话正在游戏中，请先结束游戏后再发送聊天消息",
+                code=ErrorCode.PRECONDITION_FAILED,
+            )
 
     async def _ensure_no_running_generation(self, conversation_id: UUID) -> None:
         result = await self.db.execute(

@@ -10,6 +10,8 @@ from app.models.message import MessageKind, MessageRole, MessageStatus
 class MessageOut(BaseModel):
     id: UUID
     conversation_id: UUID
+    game_session_id: UUID | None = None
+    game_round_id: UUID | None = None
     role: MessageRole
     kind: MessageKind
     content: str

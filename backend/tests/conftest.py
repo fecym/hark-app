@@ -43,6 +43,7 @@ def seed_test_data() -> None:
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     from app.scripts.seed_assistants import seed_assistants
+    from app.scripts.seed_game_prompts import seed_game_prompts
     from app.scripts.seed_tones import seed_tones
 
     async def run_seed() -> None:
@@ -52,6 +53,7 @@ def seed_test_data() -> None:
             async with session_factory() as db:
                 await seed_assistants(db)
                 await seed_tones(db)
+                await seed_game_prompts(db)
         finally:
             await engine.dispose()
 

@@ -18,6 +18,10 @@ const emit = defineEmits<{
   <div class="flex h-10 shrink-0 items-center gap-2 border-b border-amber-200/70 bg-amber-50 px-4 text-xs text-amber-800 sm:px-5">
     <Gamepad2 :size="14" />
     <span class="font-medium">游戏中 · {{ GAME_DEFINITIONS[props.game.gameType].name }}</span>
+    <span class="text-amber-600">
+      第 {{ game.currentRoundNo }}/{{ game.totalRounds }} 题
+    </span>
+    <span class="text-amber-600">答对 {{ game.correctCount }} 题</span>
     <span class="text-amber-600">得分 {{ game.score }}</span>
     <span class="text-amber-600">连对 {{ game.streak }} 个</span>
     <div class="ml-auto flex items-center gap-1">

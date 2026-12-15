@@ -113,17 +113,6 @@ function configPatch(config: AIConfig): AIConfigPatch {
   }
 }
 
-function gameTypeFromText(text: string): GameType | null {
-  const aliases: Array<[RegExp, GameType]> = [
-    [/猜谜|谜语/, 'riddle'],
-    [/歇后语/, 'idiom'],
-    [/接下句|补诗/, 'poemNext'],
-    [/飞花令/, 'poemChain'],
-    [/急转弯/, 'brain'],
-  ]
-  return aliases.find(([pattern]) => pattern.test(text))?.[1] ?? null
-}
-
 export function useChatWorkspace() {
   let configTimer: number | null = null
 
@@ -439,12 +428,6 @@ export function useChatWorkspace() {
       return
     }
 
-    const requestedGame = gameTypeFromText(text)
-    if (requestedGame) {
-      await startGame(requestedGame)
-      return
-    }
-
     const clientMessageId = createClientId()
     const optimistic = createLocalMessage(
       'user',
@@ -666,7 +649,8 @@ export function useChatWorkspace() {
     messageError.value = ''
     try {
       const result = await startGameRequest(conversation.id, type)
-      conversation.game = result.gameSession
+      conversation.game =
+        result.gameSession.status === 'active' ? result.gameSession : null
       conversation.messages = mergeMessages(conversation.messages, result.messages)
       refreshCurrentSummary()
       configOpen.value = false
@@ -705,8 +689,13 @@ export function useChatWorkspace() {
       const result = await submitGameAnswerRequest(game.id, {
         clientMessageId,
         answer,
+        // 带上当前轮次，避免网络慢时把上一题的答案提交到下一题。
+        roundId: game.currentRound?.id,
       })
-      conversation.game = result.gameSession
+      // 最后一题提交后 status 会变成 completed；
+      // 此时把当前游戏置空，右侧“快捷游戏”按钮才能重新开始下一局。
+      conversation.game =
+        result.gameSession.status === 'active' ? result.gameSession : null
       if (result.messages.length) {
         conversation.messages = mergeMessages(conversation.messages, result.messages)
       } else {

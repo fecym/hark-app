@@ -12,6 +12,7 @@ uv sync
 uv run alembic upgrade head
 uv run python -m app.scripts.seed_assistants
 uv run python -m app.scripts.seed_tones
+uv run python -m app.scripts.seed_game_prompts
 uv run uvicorn app.main:app --reload
 ```
 
@@ -47,22 +48,37 @@ uv run alembic check
 当前迁移 head：
 
 ```text
-2fa6449ec61a (head)
+5cb4cee60c9e (head)
 ```
 
 旧数据库处理、切库步骤、方言差异和排错见 [数据库迁移与切换指南.md](../docs/数据库迁移与切换指南.md)。
 
-## 内置助手与语气 Seed
+## 内置数据 Seed
 
 - 助手数据：`app/data/assistants.py`
 - 语气数据：`app/data/tones.py`
+- 小游戏题库：`app/data/game_prompts.py`
 
 ```bash
 uv run python -m app.scripts.seed_assistants
 uv run python -m app.scripts.seed_tones
+uv run python -m app.scripts.seed_game_prompts
 ```
 
-脚本按 `key` 幂等写入：当前固定为 5 个内置助手和 6 个内置语气，页面不提供增删改查入口。
+脚本都按 `key` 幂等写入：当前固定为 5 个内置助手、6 个内置语气和 30 道小游戏题目（5 类 × 6 题，每局随机抽 5 题且不重复）。页面不提供这些内置数据的增删改查入口。
+
+## 小游戏第一版阅读顺序
+
+```text
+1. app/models/game.py          # 题库、游戏局、轮次三张表
+2. app/schemas/game.py         # 开始/答题/提示/结束的请求响应模型
+3. app/services/game_service.py # 状态机、判题、计分、幂等和事务
+4. app/api/deps.py             # GameServiceDep 依赖组装
+5. app/api/routes/games.py     # 两个前缀下的 5 个接口
+6. tests/test_games.py         # 完整链路、越权、幂等和并发索引测试
+```
+
+核心规则：游戏状态以 `GameSession` / `GameRound` 为准，`messages` 只负责展示；游戏消息不会进入 LLM 上下文，游戏进行中普通聊天会被 `409 / 40903` 拦住。
 
 ## 测试
 
@@ -70,7 +86,7 @@ uv run python -m app.scripts.seed_tones
 uv run pytest -q
 ```
 
-`tests/conftest.py` 会创建独立测试库、执行 Alembic 迁移、写入种子数据，并在测试结束后清理。
+`tests/conftest.py` 会创建独立测试库、执行 Alembic 迁移、写入助手/语气/小游戏题库种子数据，并在测试结束后清理。
 
 ## 目录
 

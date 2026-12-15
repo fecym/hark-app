@@ -16,13 +16,10 @@ import {
   startGame as startGameRequest,
   submitGameAnswer as submitGameAnswerRequest,
 } from '../api/games'
-import {
-  listMessages,
-  normalizeMessage,
-  streamMessage,
-} from '../api/messages'
+import { listMessages } from '../api/messages'
 import { ErrorCode } from '../api/errorCodes'
 import { ApiError } from '../services/http'
+import { messageTransport } from '../transports/messageTransport'
 import type {
   AIConfig,
   AssistantKey,
@@ -31,7 +28,7 @@ import type {
   ConversationSummary,
   GameType,
   MessagePage,
-  StreamingState,
+  MessageStreamHandlers,
 } from '../types/chat'
 
 function createClientId(): string {
@@ -39,6 +36,15 @@ function createClientId(): string {
     return crypto.randomUUID()
   }
   return `${Date.now()}_${Math.random().toString(16).slice(2)}`
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    error.name === 'AbortError'
+  )
 }
 
 function createLocalMessage(
@@ -119,7 +125,6 @@ function gameTypeFromText(text: string): GameType | null {
 }
 
 export function useChatWorkspace() {
-  let streamController: AbortController | null = null
   let configTimer: number | null = null
 
   const conversations = ref<ConversationSummary[]>([])
@@ -132,7 +137,6 @@ export function useChatWorkspace() {
   const messageError = ref('')
   const messagesHasMore = ref(false)
   const nextCursor = ref<string | null>(null)
-  const streaming = ref<StreamingState | null>(null)
   const sending = ref(false)
   const sidebarOpen = ref(false)
   const configOpen = ref(false)
@@ -142,6 +146,9 @@ export function useChatWorkspace() {
   const titleError = ref('')
   const gameLoading = ref(false)
   const drafts = ref<Record<string, string>>({})
+  // 只有 SSE transport 支持真正中断模型流；同步版仍显示 loading。
+  const canStopStreaming = messageTransport.supportsStop
+  let activeAbortController: AbortController | null = null
 
   // 列表顺序只由后端加载结果和明确的“新消息置顶”动作决定，点击会话不会重排。
   const sortedConversations = computed(() => conversations.value)
@@ -170,10 +177,6 @@ export function useChatWorkspace() {
 
   async function loadConversation(id: string, force = false) {
     if (!force && currentConversation.value?.id === id) return
-    if (currentConversation.value && currentConversation.value.id !== id) {
-      stopStreaming()
-    }
-
     await flushConfig()
     loadingConversation.value = true
     error.value = ''
@@ -322,7 +325,6 @@ export function useChatWorkspace() {
   }
 
   function clearCurrent() {
-    if (currentId.value) stopStreaming()
     currentId.value = null
     currentConversation.value = null
     messagesHasMore.value = false
@@ -424,28 +426,6 @@ export function useChatWorkspace() {
     }
   }
 
-  function stopStreaming() {
-    streamController?.abort()
-    streamController = null
-
-    const conversation = currentConversation.value
-    const activeStream = streaming.value
-    if (
-      conversation &&
-      activeStream &&
-      activeStream.conversationId === conversation.id &&
-      activeStream.assistantMessageId
-    ) {
-      conversation.messages = conversation.messages.map((message) =>
-        message.id === activeStream.assistantMessageId
-          ? { ...message, status: 'cancelled' }
-          : message,
-      )
-    }
-    streaming.value = null
-    sending.value = false
-  }
-
   async function sendMessage(content: string) {
     const text = content.trim()
     const conversation = currentConversation.value
@@ -474,156 +454,202 @@ export function useChatWorkspace() {
       clientMessageId,
     )
     conversation.messages = mergeMessages(conversation.messages, [optimistic])
-    refreshCurrentSummary()
     sending.value = true
-    streaming.value = {
-      conversationId: conversation.id,
-      userMessageId: optimistic.id,
-      assistantMessageId: null,
-    }
+    refreshCurrentSummary()
 
-    streamController = new AbortController()
+    const controller = new AbortController()
+    activeAbortController = controller
+    let activeAssistantId: string | null = null
 
-    try {
-      await streamMessage(
-        conversation.id,
-        { clientMessageId, content: text },
-        {
-          onMeta: (meta) => {
-            if (currentConversation.value?.id !== conversation.id) return
-            conversation.messages = conversation.messages.map((message) =>
-              message.id === optimistic.id
-                ? {
-                    ...message,
-                    id: meta.userMessageId,
-                    status: 'completed',
-                  }
-                : message,
-            )
+    /**
+     * 工作区只认识“增量回调”，不认识 SSE 字符或 URL。
+     * 同步 transport 不会调用这些回调；SSE transport 会按事件触发。
+     */
+    const callbacks: MessageStreamHandlers = {
+      onMeta(meta) {
+        activeAssistantId = meta.assistantMessageId
 
-            if (
-              meta.assistantMessageId &&
-              !conversation.messages.some(
-                (message) => message.id === meta.assistantMessageId,
-              )
-            ) {
-              conversation.messages.push(
-                createLocalMessage('assistant', '', 'chat', 'streaming'),
-              )
-              const placeholder = conversation.messages.at(-1)!
-              placeholder.id = meta.assistantMessageId
-            }
-            if (streaming.value) {
-              streaming.value.userMessageId = meta.userMessageId
-              streaming.value.assistantMessageId = meta.assistantMessageId
-            }
-          },
-          onDelta: (delta) => {
-            if (currentConversation.value?.id !== conversation.id) return
-            const assistantId = streaming.value?.assistantMessageId
-            if (!assistantId) return
-            conversation.messages = conversation.messages.map((message) =>
-              message.id === assistantId
-                ? { ...message, content: message.content + delta, status: 'streaming' }
-                : message,
-            )
-          },
-          onDone: (done) => {
-            if (currentConversation.value?.id !== conversation.id) return
-            conversation.messages = conversation.messages.map((message) =>
-              message.id === done.messageId
-                ? { ...message, status: done.status }
-                : message,
-            )
-            refreshCurrentSummary()
-          },
-          onSnapshot: (payload) => {
-            applyMessageSnapshot(conversation.id, payload, clientMessageId)
-          },
-        },
-        streamController.signal,
-      )
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return
-      }
-
-      const assistantId = streaming.value?.assistantMessageId
-      if (assistantId) {
+        // 把本地临时用户消息换成服务端真实 ID，但不改变它在列表中的位置。
         conversation.messages = conversation.messages.map((message) =>
-          message.id === assistantId
+          message.id === optimistic.id ||
+          message.clientMessageId === clientMessageId
             ? {
                 ...message,
-                status: 'failed',
-                content: message.content || '回复生成失败，请稍后重试。',
+                id: meta.userMessageId,
+                status: 'completed',
               }
             : message,
         )
-      } else {
-        conversation.messages.push(
-          createLocalMessage(
-            'assistant',
-            '回复生成失败，请稍后重试。',
-            'chat',
-            'failed',
-          ),
+
+        // SSE 在收到 meta 后才具备 assistant 占位消息；
+        // 同步链路会在请求结束时一次性拿到完整的 assistantMessage。
+        conversation.messages = mergeMessages(conversation.messages, [
+          {
+            id: meta.assistantMessageId,
+            role: 'assistant',
+            kind: 'chat',
+            content: '',
+            status: 'streaming',
+            createdAt: Date.now(),
+            clientMessageId: null,
+          },
+        ])
+
+        if (currentConversation.value?.id === conversation.id) {
+          refreshCurrentSummary()
+        }
+      },
+
+      onDelta(delta) {
+        if (!activeAssistantId) return
+        conversation.messages = conversation.messages.map((message) =>
+          message.id === activeAssistantId
+            ? {
+                ...message,
+                content: message.content + delta,
+                status: 'streaming',
+              }
+            : message,
         )
-      }
-      messageError.value = err instanceof Error ? err.message : '消息发送失败'
-    } finally {
-      streamController = null
-      streaming.value = null
-      sending.value = false
-      refreshCurrentSummary()
-    }
-  }
+      },
 
-  function applyMessageSnapshot(
-    conversationId: string,
-    payload: unknown,
-    clientMessageId: string,
-  ) {
-    const conversation = currentConversation.value
-    if (!conversation || conversation.id !== conversationId) return
-    const data = payload as {
-      userMessage?: unknown
-      assistantMessage?: unknown
-      messages?: unknown[]
+      onDone(done) {
+        conversation.messages = conversation.messages.map((message) =>
+          message.id === done.messageId
+            ? { ...message, status: done.status }
+            : message,
+        )
+      },
     }
 
-    const incoming: ChatMessage[] = []
-    if (data.messages) {
-      incoming.push(
-        ...data.messages.map((item) =>
-          normalizeMessage(item as Parameters<typeof normalizeMessage>[0]),
-        ),
+    try {
+      const result = await messageTransport.send(
+        {
+          conversationId: conversation.id,
+          clientMessageId,
+          content: text,
+        },
+        callbacks,
+        controller.signal,
       )
-    }
-    if (data.userMessage) {
-      incoming.push(
-        normalizeMessage(
-          data.userMessage as Parameters<typeof normalizeMessage>[0],
-        ),
-      )
-    }
-    if (data.assistantMessage) {
-      incoming.push(
-        normalizeMessage(
-          data.assistantMessage as Parameters<typeof normalizeMessage>[0],
-        ),
-      )
-    }
 
-    const localUser = conversation.messages.find(
-      (message) => message.clientMessageId === clientMessageId,
-    )
-    if (localUser && incoming.length) {
+      // 同步链路没有 onMeta，这里统一清理临时消息并合并服务端结果；
+      // SSE 链路也走同一条收尾，保证两条链路的最终状态一致。
       conversation.messages = conversation.messages.filter(
-        (message) => message.id !== localUser.id,
+        (message) => message.id !== optimistic.id,
       )
+      conversation.messages = mergeMessages(conversation.messages, [
+        result.userMessage,
+        result.assistantMessage,
+      ])
+    } catch (err) {
+      if (isAbortError(err)) {
+        // 用户点击“停止生成”不是失败：
+        // 用户消息已经提交成功，assistant 保留已生成的部分并标记 cancelled。
+        conversation.messages = conversation.messages.map((message) => {
+          if (
+            message.id === optimistic.id ||
+            message.clientMessageId === clientMessageId
+          ) {
+            return { ...message, status: 'completed' }
+          }
+          if (activeAssistantId && message.id === activeAssistantId) {
+            return { ...message, status: 'cancelled' }
+          }
+          return message
+        })
+        messageError.value = ''
+      } else {
+        messageError.value =
+          err instanceof Error ? err.message : '消息发送失败'
+        const errorData =
+          err instanceof ApiError &&
+          err.data &&
+          typeof err.data === 'object'
+            ? (err.data as Record<string, unknown>)
+            : null
+
+        if (errorData?.persisted === true) {
+          const userMessageId =
+            typeof errorData.userMessageId === 'string'
+              ? errorData.userMessageId
+              : null
+          const assistantMessageId =
+            typeof errorData.assistantMessageId === 'string'
+              ? errorData.assistantMessageId
+              : activeAssistantId
+          const errorMetadata = {
+            errorCode:
+              typeof errorData.code === 'number'
+                ? errorData.code
+                : err instanceof ApiError
+                  ? err.code
+                  : undefined,
+            message:
+              err instanceof Error ? err.message : '消息发送失败',
+          }
+
+          conversation.messages = conversation.messages.map((message) => {
+            if (
+              message.id === optimistic.id ||
+              message.clientMessageId === clientMessageId
+            ) {
+              return {
+                ...message,
+                id: userMessageId ?? message.id,
+                status: 'completed',
+              }
+            }
+            if (
+              assistantMessageId &&
+              (message.id === assistantMessageId ||
+                message.id === activeAssistantId)
+            ) {
+              return {
+                ...message,
+                id: assistantMessageId,
+                status: 'failed',
+                metadata: errorMetadata,
+              }
+            }
+            return message
+          })
+
+          if (
+            assistantMessageId &&
+            !conversation.messages.some(
+              (message) => message.id === assistantMessageId,
+            )
+          ) {
+            conversation.messages = mergeMessages(conversation.messages, [
+              {
+                id: assistantMessageId,
+                role: 'assistant',
+                kind: 'chat',
+                content: '',
+                status: 'failed',
+                createdAt: Date.now(),
+                clientMessageId: null,
+                metadata: errorMetadata,
+              },
+            ])
+          }
+        } else {
+          conversation.messages = conversation.messages.filter(
+            (message) => message.id !== optimistic.id,
+          )
+          setDraft(conversation.id, text)
+        }
+      }
+    } finally {
+      if (activeAbortController === controller) {
+        activeAbortController = null
+      }
+      sending.value = false
+      if (currentConversation.value?.id === conversation.id) {
+        refreshCurrentSummary()
+      }
     }
-    conversation.messages = mergeMessages(conversation.messages, incoming)
-    refreshCurrentSummary()
   }
 
   async function startGame(type: GameType) {
@@ -772,6 +798,11 @@ export function useChatWorkspace() {
     }
   }
 
+  function stopSending() {
+    // 只有 SSE transport 会真正中断请求；同步 transport 下按钮不会展示。
+    activeAbortController?.abort()
+  }
+
   function setDraft(conversationId: string, text: string) {
     drafts.value[conversationId] = text
   }
@@ -804,8 +835,8 @@ export function useChatWorkspace() {
     messageError,
     messagesHasMore,
     nextCursor,
-    streaming,
     sending,
+    canStopStreaming,
     sidebarOpen,
     configOpen,
     configSaving,
@@ -827,8 +858,8 @@ export function useChatWorkspace() {
     flushConfig,
     saveAIConfig,
     resetPersona,
-    stopStreaming,
     sendMessage,
+    stopSending,
     startGame,
     submitGameAnswer,
     requestGameHint,

@@ -40,11 +40,12 @@ const editingProfileId = ref<string | null>(null)
 const profileForm = reactive<LlmProfileInput>({
   name: '',
   provider: 'openai_compatible',
+  apiProtocol: 'chat_completions',
   baseUrl: '',
   apiKey: '',
   model: '',
   timeoutSeconds: 60,
-  temperature: 0.7,
+  temperature: null,
   maxOutputTokens: 2048,
   isActive: true,
 })
@@ -66,6 +67,11 @@ onMounted(async () => {
 function assistantDefaultTone(assistant: Assistant): string {
   return catalog.allTones.find((tone) => tone.key === assistant.defaultToneKey)?.name
     ?? assistant.defaultToneKey
+}
+
+function onTemperatureInput(event: Event) {
+  const raw = (event.target as HTMLInputElement).value.trim()
+  profileForm.temperature = raw === '' ? null : Number(raw)
 }
 
 function openNewTone() {
@@ -95,11 +101,12 @@ function resetProfileForm() {
   Object.assign(profileForm, {
     name: '',
     provider: 'openai_compatible',
+    apiProtocol: 'chat_completions',
     baseUrl: '',
     apiKey: '',
     model: '',
     timeoutSeconds: 60,
-    temperature: 0.7,
+    temperature: null,
     maxOutputTokens: 2048,
     isActive: true,
   })
@@ -116,11 +123,12 @@ function openEditProfile(profile: LlmProfile) {
   Object.assign(profileForm, {
     name: profile.name,
     provider: profile.provider,
+    apiProtocol: profile.apiProtocol,
     baseUrl: profile.baseUrl,
     apiKey: '',
     model: profile.model,
     timeoutSeconds: profile.timeoutSeconds,
-    temperature: profile.temperature,
+    temperature: profile.temperature ?? null,
     maxOutputTokens: profile.maxOutputTokens,
     isActive: profile.isActive,
   })
@@ -329,6 +337,13 @@ async function deleteProfile() {
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
             <label class="field-label">名称<input v-model="profileForm.name" class="field-input" placeholder="例如：默认模型" /></label>
             <label class="field-label">Provider<input v-model="profileForm.provider" class="field-input" placeholder="openai_compatible" /></label>
+            <label class="field-label">
+              API 协议
+              <select v-model="profileForm.apiProtocol" class="field-input">
+                <option value="chat_completions">Chat Completions（兼容性更好）</option>
+                <option value="responses">Responses</option>
+              </select>
+            </label>
             <label class="field-label sm:col-span-2">Base URL<input v-model="profileForm.baseUrl" class="field-input" placeholder="https://provider.example/v1" /></label>
             <label class="field-label">模型名称<input v-model="profileForm.model" class="field-input" placeholder="model-name" /></label>
             <label class="field-label">
@@ -336,7 +351,19 @@ async function deleteProfile() {
               <input v-model="profileForm.apiKey" type="password" class="field-input" :placeholder="editingProfileId ? '留空则不修改' : '输入 API Key'" />
             </label>
             <label class="field-label">超时秒数<input v-model.number="profileForm.timeoutSeconds" type="number" class="field-input" /></label>
-            <label class="field-label">Temperature<input v-model.number="profileForm.temperature" type="number" step="0.1" class="field-input" /></label>
+            <label class="field-label">
+              Temperature（可选）
+              <input
+                :value="profileForm.temperature ?? ''"
+                type="number"
+                min="0"
+                max="2"
+                step="0.1"
+                class="field-input"
+                placeholder="留空使用模型默认值"
+                @input="onTemperatureInput"
+              />
+            </label>
             <label class="field-label">最大输出 tokens<input v-model.number="profileForm.maxOutputTokens" type="number" class="field-input" /></label>
           </div>
           <div class="mt-5 flex justify-end gap-2">
@@ -365,7 +392,7 @@ async function deleteProfile() {
                 <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] text-emerald-600">已启用</span>
               </div>
               <p class="mt-1 truncate text-[11px] text-stone-400">{{ llm.profile.baseUrl }}</p>
-              <p class="mt-1 text-[11px] text-stone-500">{{ llm.profile.provider }} · {{ llm.profile.model }}</p>
+              <p class="mt-1 text-[11px] text-stone-500">{{ llm.profile.provider }} · {{ llm.profile.model }} · {{ llm.profile.apiProtocol }}</p>
               <p class="mt-1 flex items-center gap-1 text-[10px] text-stone-400">
                 <KeyRound :size="11" />
                 {{ llm.profile.hasApiKey ? `API Key ****${llm.profile.apiKeyLast4 || ''}` : '未配置 API Key' }}

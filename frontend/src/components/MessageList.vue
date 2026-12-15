@@ -61,8 +61,13 @@ watch(
   },
 )
 
+// 不只监听消息数量：SSE 增量是修改最后一条消息的 content，
+// 数量不变，所以还要监听它的文本长度和状态，才能跟随流式输出滚动到底部。
 watch(
-  () => props.conversation.messages.length,
+  () => {
+    const last = props.conversation.messages.at(-1)
+    return `${last?.id ?? ''}:${last?.content.length ?? 0}:${last?.status ?? ''}`
+  },
   () => {
     void scrollToBottom()
   },

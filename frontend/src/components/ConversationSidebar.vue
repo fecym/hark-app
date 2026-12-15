@@ -252,7 +252,7 @@ function requestDelete(conversation: ConversationSummary) {
                       {{ conversation.title }}
                     </span>
                     <span
-                      v-if="store.streaming?.conversationId === conversation.id"
+                      v-if="store.sending && store.currentId === conversation.id"
                       class="size-1.5 shrink-0 animate-pulse rounded-full bg-blue-500"
                     />
                   </span>

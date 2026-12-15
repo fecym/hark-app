@@ -7,6 +7,7 @@ from app.models.message import MessageKind, MessageRole, MessageStatus
 from app.schemas.ai_config import AIConfigOut
 from app.schemas.conversation import ConversationBaseOut, ConversationCreate, ConversationOut
 from app.schemas.message import MessageOut
+from app.utils.time import utc_now, utc_now_naive
 
 # 新建会话
 #   -> 用户选择助手
@@ -69,14 +70,21 @@ class ConversationService:
         assistant_data = await self.assistant_service.get_assistant_by_key(payload.assistant_key)
         tone_data = await self.tone_service.get_tone_by_key(assistant_data.default_tone_key, user_id)
 
+        # 注意：Conversation/AiConfigs/greeting 的 created_at 是 WITHOUT TIME ZONE，
+        # 而 Conversation.last_message_at 是 WITH TIME ZONE，必须分别使用不同时间值。
+        now = utc_now()
+        now_naive = utc_now_naive()
+
         try:
             conversation = Conversation(
                 title=payload.title or assistant_data.name,
-                title_source="default",
+                title_source="user" if payload.title else "default",
                 title_generated_at=None,
                 user_id=user_id,
                 status='active',
-                assistant_preset_id=assistant_data.id
+                assistant_preset_id=assistant_data.id,
+                created_at=now_naive,
+                updated_at=now_naive,
             )
             self.db.add(conversation)
 
@@ -93,6 +101,8 @@ class ConversationService:
                 tone_text=tone_data.description if tone_data else assistant_data.default_tone_text,
                 max_reply_len=assistant_data.default_max_reply_len,
                 version=1,
+                created_at=now_naive,
+                updated_at=now_naive,
             )
             self.db.add(ai_configs)
 
@@ -102,10 +112,13 @@ class ConversationService:
                 kind=MessageKind.greeting,
                 content=assistant_data.greeting,
                 status=MessageStatus.completed,
+                created_at=now_naive,
+                updated_at=now_naive,
             )
             self.db.add(greeting)
             await self.db.flush()  # 回填 greeting.created_at
-            conversation.last_message_at = greeting.created_at
+            # last_message_at 是 TIMESTAMPTZ，接收带 UTC 时区的时间。
+            conversation.last_message_at = now
 
             await self.db.commit()
             await self.db.refresh(conversation)
@@ -169,23 +182,36 @@ class ConversationService:
         result = await self.db.execute(stmt)
         return result.scalar()
 
-    async def get_conversation_by_id(self, user_id, conversation_id):
-        query = select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+    async def get_owned_conversation(
+        self,
+        user_id,
+        conversation_id,
+    ) -> Conversation:
+        query = select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == user_id,
+        )
         result = (await self.db.execute(query)).scalar_one_or_none()
-        if not result:
+        if result is None:
             raise ResourceNotFoundError("会话不存在")
-        # 查询AI配置
-        ai_conf_query = select(AiConfigs).where(AiConfigs.conversation_id == conversation_id)
-        ai_configs = (await self.db.execute(ai_conf_query)).scalar_one_or_none()
-        if ai_configs is None:
+        return result
+
+    async def get_ai_config(self, conversation_id) -> AiConfigs:
+        query = select(AiConfigs).where(
+            AiConfigs.conversation_id == conversation_id
+        )
+        ai_config = (await self.db.execute(query)).scalar_one_or_none()
+        if ai_config is None:
             raise ResourceNotFoundError("会话 AI 配置不存在")
-        # 查询消息
-        # messages_query = select(Message).where(Message.conversation_id == conversation_id)
-        # messages = (await self.db.execute(messages_query)).scalars().all()
+        return ai_config
+
+    async def get_conversation_by_id(self, user_id, conversation_id):
+        conversation = await self.get_owned_conversation(user_id, conversation_id)
+        ai_config = await self.get_ai_config(conversation_id)
+
         return ConversationOut(
-            **ConversationBaseOut.model_validate(result).model_dump(by_alias=False),
-            ai_config=AIConfigOut.model_validate(ai_configs),
-            # messages=[MessageOut.model_validate(message) for message in messages],
+            **ConversationBaseOut.model_validate(conversation).model_dump(by_alias=False),
+            ai_config=AIConfigOut.model_validate(ai_config),
         ).model_dump(by_alias=True, mode="json")
 
     async def get_messages_by_conversation_id(self, conversation_id, cursor, limit):

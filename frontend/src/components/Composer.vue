@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Send, Square } from '@lucide/vue'
+import { LoaderCircle, Send, Square } from '@lucide/vue'
 import { useChatWorkspaceContext } from '../composables/useChatWorkspace'
 import type { Conversation } from '../types/chat'
 
@@ -9,7 +9,6 @@ const props = defineProps<{
 }>()
 
 const store = useChatWorkspaceContext()
-const streaming = computed(() => store.streaming)
 const composing = ref(false)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const maxLength = 4000
@@ -19,21 +18,18 @@ const text = computed({
   set: (value: string) => store.setDraft(props.conversation.id, value),
 })
 
-const isCurrentStreaming = computed(
-  () => streaming.value?.conversationId === props.conversation.id,
-)
-const hasOtherStream = computed(
-  () => Boolean(streaming.value && !isCurrentStreaming.value),
-)
 const isGameActive = computed(
   () => props.conversation.game?.status === 'active',
 )
-const disabled = computed(
-  () => hasOtherStream.value || store.gameLoading,
-)
+const disabled = computed(() => store.sending || store.gameLoading)
+const canStop = computed(() => store.sending && store.canStopStreaming)
 const placeholder = computed(() => {
+  if (store.sending) {
+    return store.canStopStreaming
+      ? '正在生成回复，可随时停止…'
+      : '正在生成回复…'
+  }
   if (isGameActive.value) return '输入你的答案…'
-  if (hasOtherStream.value) return '另一段回复还在生成…'
   return '说点什么…'
 })
 
@@ -50,7 +46,7 @@ watch(
 
 function submit() {
   const content = text.value.trim()
-  if (!content || streaming.value || disabled.value) return
+  if (!content || disabled.value) return
   void store.sendMessage(content)
 }
 
@@ -79,13 +75,13 @@ function handleKeydown(event: KeyboardEvent) {
         />
 
         <button
-          v-if="isCurrentStreaming"
+          v-if="canStop"
           type="button"
-          class="grid size-9 shrink-0 place-items-center rounded-xl bg-stone-800 text-white transition hover:bg-stone-700"
+          class="grid size-9 shrink-0 place-items-center rounded-xl bg-stone-800 text-white transition hover:bg-stone-900"
           aria-label="停止生成"
-          @click="store.stopStreaming"
+          @click="store.stopSending()"
         >
-          <Square :size="14" fill="currentColor" />
+          <Square :size="12" fill="currentColor" />
         </button>
         <button
           v-else
@@ -95,12 +91,13 @@ function handleKeydown(event: KeyboardEvent) {
           aria-label="发送消息"
           @click="submit"
         >
-          <Send :size="15" />
+          <LoaderCircle v-if="store.sending" :size="15" class="animate-spin" />
+          <Send v-else :size="15" />
         </button>
       </div>
 
       <div class="flex items-center justify-between px-2 pt-1.5 text-[10px] text-stone-400">
-        <span>Enter 发送 · Shift + Enter 换行</span>
+        <span>{{ canStop ? '正在流式生成，点击方形按钮可停止' : 'Enter 发送 · Shift + Enter 换行' }}</span>
         <span>{{ Array.from(text).length }}/{{ maxLength }}</span>
       </div>
     </div>

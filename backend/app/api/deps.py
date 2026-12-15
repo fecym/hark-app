@@ -4,9 +4,13 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
+from app.llm import LLMClient
 from app.services.assistant_service import AssistantService
 from app.services.conversation_service import ConversationService
+from app.services.generation_lifecycle import GenerationLifecycle
 from app.services.llm_profiles_service import LLMProfilesService
+from app.services.send_message_service import SendMessageService
+from app.services.stream_message_service import StreamMessageService
 from app.services.tone_service import ToneService
 from app.services.user_service import UserService
 
@@ -77,3 +81,75 @@ def get_conversation_service(
 
 
 ConversationServiceDep = Annotated[ConversationService, Depends(get_conversation_service)]
+
+
+def get_llm_client() -> LLMClient:
+    return LLMClient()
+
+
+LLMClientDep = Annotated[LLMClient, Depends(get_llm_client)]
+
+
+def get_generation_lifecycle(
+    db: DbSession,
+    conversation_service: ConversationServiceDep,
+    llm_profiles_service: LLMProfilesServiceDep,
+) -> GenerationLifecycle:
+    """创建同步/SSE 共享的业务生命周期。
+
+    它只处理校验、幂等、T1/T2、标题和失败落库，不关心响应是 JSON 还是 SSE。
+    两个发送服务复用同一套业务规则，避免以后修一个 bug 要改两份代码。
+    """
+    return GenerationLifecycle(
+        db=db,
+        conversation_service=conversation_service,
+        llm_profiles_service=llm_profiles_service,
+    )
+
+
+GenerationLifecycleDep = Annotated[
+    GenerationLifecycle,
+    Depends(get_generation_lifecycle),
+]
+
+
+def get_send_message_service(
+    lifecycle: GenerationLifecycleDep,
+    llm_client: LLMClientDep,
+) -> SendMessageService:
+    """同步发送服务。
+
+    LLMClient 同时实现 complete/stream，但 SendMessageService 的构造函数
+    只接收 LLMCompleter，因此从类型上就看不到流式方法。
+    """
+    return SendMessageService(
+        lifecycle=lifecycle,
+        llm_completer=llm_client,
+    )
+
+
+SendMessageServiceDep = Annotated[
+    SendMessageService,
+    Depends(get_send_message_service),
+]
+
+
+def get_stream_message_service(
+    lifecycle: GenerationLifecycleDep,
+    llm_client: LLMClientDep,
+) -> StreamMessageService:
+    """SSE 发送服务。
+
+    与同步服务相反，这里只把 LLMClient 当作 LLMStreamer 使用，
+    不依赖 complete()，也不负责拼接 SSE 文本。
+    """
+    return StreamMessageService(
+        lifecycle=lifecycle,
+        llm_streamer=llm_client,
+    )
+
+
+StreamMessageServiceDep = Annotated[
+    StreamMessageService,
+    Depends(get_stream_message_service),
+]

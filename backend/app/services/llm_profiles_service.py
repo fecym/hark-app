@@ -52,6 +52,7 @@ class LLMProfilesService:
         profile = LLMProfile(
             name=payload.name,
             provider=payload.provider,
+            api_protocol=payload.api_protocol.value,
             base_url=payload.base_url,
             model_name=payload.model_name,
             timeout_seconds=payload.timeout_seconds,
@@ -77,7 +78,11 @@ class LLMProfilesService:
     ) -> LLMProfile:
         profile = await self._get_owned_profile(profile_id, user_id)
 
-        values = payload.model_dump(exclude_unset=True, exclude={"api_key"})
+        values = payload.model_dump(
+            exclude_unset=True,
+            exclude={"api_key"},
+            mode="json",
+        )
         if "api_key" in payload.model_fields_set:
             ciphertext, last4 = self._encrypt_optional_api_key(payload.api_key)
             values["api_key_ciphertext"] = ciphertext
@@ -130,11 +135,19 @@ class LLMProfilesService:
     async def get_default_llm_profile(self, user_id: UUID) -> LLMProfile | None:
         query = select(LLMProfile).where(
             LLMProfile.is_default.is_(True),
+            LLMProfile.is_active.is_(True),
             LLMProfile.user_id == user_id,
             LLMProfile.created_by_id == user_id,
         )
         result = await self.db.execute(query)
         return result.scalar_one_or_none()
+
+    @staticmethod
+    def decrypt_profile_api_key(profile: LLMProfile) -> str | None:
+        """仅用于模型调用，禁止写入响应、日志或快照。"""
+        if profile.api_key_ciphertext is None:
+            return None
+        return decrypt_api_key(profile.api_key_ciphertext)
 
     async def get_decrypted_api_key(
         self,
@@ -143,10 +156,7 @@ class LLMProfilesService:
     ) -> str | None:
         """仅供测试连接和模型调用使用，不能在查询接口返回。"""
         profile = await self._get_owned_profile(profile_id, user_id)
-        if profile.api_key_ciphertext is None:
-            return None
-
-        return decrypt_api_key(profile.api_key_ciphertext)
+        return self.decrypt_profile_api_key(profile)
 
     async def _get_owned_profile(
         self,

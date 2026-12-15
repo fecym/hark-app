@@ -122,15 +122,74 @@ export interface MessagePage {
   nextCursor: string | null
 }
 
+export interface MessageSendResult {
+  userMessage: ChatMessage
+  assistantMessage: ChatMessage
+  generationId: string
+}
+
 export interface MessageStreamMeta {
   userMessageId: string
   assistantMessageId: string
-  generationId?: string
+  generationId: string
+}
+
+export interface MessageStreamUsage {
+  inputTokens: number
+  outputTokens: number
 }
 
 export interface MessageStreamDone {
   messageId: string
   status: MessageStatus
+  userMessageId?: string
+  generationId?: string
+}
+
+export interface MessageStreamErrorData {
+  code?: number
+  message?: string
+  persisted?: boolean
+  userMessageId?: string
+  assistantMessageId?: string
+  generationId?: string
+  providerStatus?: number
+  providerMessage?: string
+}
+
+/**
+ * 消息发送过程中可选的增量回调。
+ *
+ * 同步 transport 不调用这些回调，SSE transport 会调用；
+ * useChatWorkspace 只关心“是否收到增量”，不关心底层是不是 SSE。
+ */
+export interface MessageStreamHandlers {
+  onMeta?: (meta: MessageStreamMeta) => void
+  onDelta?: (text: string) => void
+  onUsage?: (usage: MessageStreamUsage) => void
+  onDone?: (payload: MessageStreamDone) => void
+}
+
+export interface MessageTransportInput {
+  conversationId: string
+  clientMessageId: string
+  content: string
+}
+
+/**
+ * 同步 JSON 和 SSE 都实现这一个接口。
+ *
+ * 这样工作区不需要写 if (isSSE) 分支；
+ * 切换传输只需要改 VITE_CHAT_TRANSPORT。
+ */
+export interface MessageTransport {
+  readonly kind: 'sync' | 'sse'
+  readonly supportsStop: boolean
+  send(
+    input: MessageTransportInput,
+    handlers?: MessageStreamHandlers,
+    signal?: AbortSignal,
+  ): Promise<MessageSendResult>
 }
 
 export interface StreamingState {

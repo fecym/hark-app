@@ -1,3 +1,4 @@
+from enum import Enum
 from uuid import UUID, uuid4
 
 from sqlalchemy import Boolean, Float, ForeignKey, Index, Integer, String, text
@@ -25,6 +26,13 @@ from app.db.base import Base
 # | created_at         | datetime     | not null              | 创建时间                     |
 # | updated_at         | datetime     | not null              | 更新时间                     |
 
+class LLMProtocol(str, Enum):
+    """模型服务接口协议。"""
+
+    chat_completions = "chat_completions"
+    responses = "responses"
+
+
 class LLMProfile(Base):
     __tablename__ = "llm_profiles"
 
@@ -36,11 +44,23 @@ class LLMProfile(Base):
     name: Mapped[str] = mapped_column(String(50), nullable=False, comment='配置名称')
     provider: Mapped[str] = mapped_column(String(50), nullable=False, comment='提供者')
     base_url: Mapped[str] = mapped_column(String(500), nullable=False, comment='基础URL')
+    api_protocol: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=LLMProtocol.chat_completions.value,
+        server_default=LLMProtocol.chat_completions.value,
+        comment='API 协议: chat_completions/responses',
+    )
     api_key_ciphertext: Mapped[str | None] = mapped_column(String(255), nullable=True, comment='加密后的API密钥')
     api_key_last4: Mapped[str | None] = mapped_column(String(4), nullable=True, comment='API密钥最后四位')
     model_name: Mapped[str] = mapped_column(String(100), nullable=False, comment='模型名称')
     timeout_seconds: Mapped[int] = mapped_column(Integer, default=60, nullable=False, comment='超时秒数')
-    temperature: Mapped[float] = mapped_column(Float, default=0.7, nullable=False, comment='温度')
+    temperature: Mapped[float | None] = mapped_column(
+        Float,
+        default=None,
+        nullable=True,
+        comment='温度；NULL 表示不传，使用模型默认值',
+    )
     max_output_tokens: Mapped[int] = mapped_column(Integer, default=2048, nullable=False, comment='最大输出令牌数')
     # 只能有一个默认配置，有一个启用配置
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment='是否默认配置')

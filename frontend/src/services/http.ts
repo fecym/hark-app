@@ -43,18 +43,15 @@ function isApiEnvelope(value: unknown): value is ApiEnvelope<unknown> {
 }
 
 /**
- * 所有 FastAPI 请求的统一入口。
+ * 构建普通 JSON 与 SSE 请求共用的请求头。
  *
- * Request interceptor:
- * - 自动携带 Authorization: Bearer <token>
- * - 自动设置 JSON Content-Type
- *
- * Response interceptor:
- * - 校验 { code, data, message }
- * - code !== 0 时抛出 ApiError
- * - 401 时清理 token 并通知应用跳转登录
+ * 这样 token 注入和 Content-Type 规则只维护一份；
+ * SSE 请求只需要额外传入 Accept: text/event-stream。
  */
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export function buildApiHeaders(
+  init: RequestInit = {},
+  extraHeaders?: HeadersInit,
+): Headers {
   const token = getAccessToken()
   const headers = new Headers(init.headers)
 
@@ -66,42 +63,86 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     headers.set('Content-Type', 'application/json')
   }
 
+  if (extraHeaders) {
+    new Headers(extraHeaders).forEach((value, key) => {
+      headers.set(key, value)
+    })
+  }
+
+  return headers
+}
+
+/** 读取响应体；非 JSON 内容不直接抛错，由后续统一错误处理兜底。 */
+export async function readResponsePayload(response: Response): Promise<unknown> {
+  if (response.status === 204) return null
+  const text = await response.text()
+  if (!text) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+/** 401 时清理本地 token，并通知应用跳转登录。 */
+export function handleUnauthorized(
+  response: Response,
+  requestToken: string | null,
+): void {
+  if (response.status === 401 && requestToken) {
+    clearAccessToken()
+    notifyUnauthorized()
+  }
+}
+
+/** 把非 2xx 响应转换成统一的 ApiError。 */
+export function createApiError(response: Response, payload: unknown): ApiError {
+  const envelope = isApiEnvelope(payload) ? payload : null
+  const message =
+    envelope?.message ||
+    (response.status === 401
+      ? '登录已失效，请重新登录'
+      : '请求失败，请稍后重试')
+
+  return new ApiError(
+    message,
+    response.status,
+    envelope?.code,
+    envelope?.data,
+  )
+}
+
+/**
+ * 普通 JSON 请求的统一入口。
+ *
+ * Request interceptor:
+ * - 自动携带 Authorization: Bearer <token>
+ * - 自动设置 JSON Content-Type
+ *
+ * Response interceptor:
+ * - 校验 { code, data, message }
+ * - 非 2xx 或 code !== 0 时抛出 ApiError
+ * - 401 时清理 token 并通知应用跳转登录
+ *
+ * SSE 请求不能等响应体全部结束，因此走 messages.ts 中的流式 fetch；
+ * 但它复用上面的 buildApiHeaders / readResponsePayload / createApiError。
+ */
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getAccessToken()
+  const headers = buildApiHeaders(init)
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     credentials: 'include',
     headers,
   })
 
-  let payload: unknown = null
-  if (response.status !== 204) {
-    const text = await response.text()
-    if (text) {
-      try {
-        payload = JSON.parse(text)
-      } catch {
-        payload = null
-      }
-    }
-  }
+  const payload = await readResponsePayload(response)
 
-  if (response.status === 401 && token) {
-    clearAccessToken()
-    notifyUnauthorized()
-  }
+  handleUnauthorized(response, token)
 
   if (!response.ok) {
-    const message =
-      isApiEnvelope(payload) && payload.message
-        ? payload.message
-        : response.status === 401
-          ? '登录已失效，请重新登录'
-          : '请求失败，请稍后重试'
-    throw new ApiError(
-      message,
-      response.status,
-      isApiEnvelope(payload) ? payload.code : undefined,
-      isApiEnvelope(payload) ? payload.data : undefined,
-    )
+    throw createApiError(response, payload)
   }
 
   if (response.status === 204) {

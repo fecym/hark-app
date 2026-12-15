@@ -1,13 +1,12 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ConfigDict
-from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from app.schemas.ai_config import AIConfigOut
 from app.schemas.message import MessageOut
-
 
 # | id                  | UUID         | PK                                | 会话 ID                 |
 # | user_id             | UUID         | FK users.id, not null             | 所属用户                |
@@ -68,5 +67,10 @@ class ConversationUpdate(BaseModel):
 
 
 class MessageCreate(BaseModel):
-    client_message_id: str
+    client_message_id: str = Field(min_length=1, max_length=64)
     content: str = Field(min_length=1, max_length=4000)
+
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        populate_by_name=True,
+    )

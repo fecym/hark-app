@@ -1,18 +1,26 @@
 import { ErrorCode } from './errorCodes'
-import { ApiError, API_BASE_URL, apiFetch } from '../services/http'
 import {
-  clearAccessToken,
-  getAccessToken,
-  notifyUnauthorized,
-} from '../services/token'
+  ApiError,
+  API_BASE_URL,
+  apiFetch,
+  buildApiHeaders,
+  createApiError,
+  handleUnauthorized,
+  readResponsePayload,
+} from '../services/http'
+import { getAccessToken } from '../services/token'
 import type {
   ChatMessage,
   MessageKind,
   MessagePage,
   MessageRole,
+  MessageSendResult,
   MessageStatus,
   MessageStreamDone,
+  MessageStreamErrorData,
+  MessageStreamHandlers,
   MessageStreamMeta,
+  MessageStreamUsage,
 } from '../types/chat'
 
 interface MessageResponse {
@@ -35,11 +43,15 @@ interface MessagePageResponse {
   nextCursor?: string | null
 }
 
-export interface MessageStreamHandlers {
-  onMeta?: (meta: MessageStreamMeta) => void
-  onDelta?: (text: string) => void
-  onDone?: (payload: MessageStreamDone) => void
-  onSnapshot?: (payload: unknown) => void
+interface SendMessageResponse {
+  userMessage: MessageResponse
+  assistantMessage: MessageResponse
+  generationId: string
+}
+
+interface SSEEvent {
+  event: string
+  data: string
 }
 
 function toTimestamp(value: string | number): number {
@@ -61,11 +73,6 @@ export function normalizeMessage(item: MessageResponse): ChatMessage {
     gameRoundId: item.gameRoundId ?? null,
     metadata: item.metadata ?? null,
   }
-}
-
-interface SSEEvent {
-  event: string
-  data: string
 }
 
 function parseSSEBlock(block: string): SSEEvent | null {
@@ -91,26 +98,9 @@ function parseJson(data: string): unknown {
   }
 }
 
-async function throwResponseError(response: Response): Promise<never> {
-  let payload: unknown = null
-  try {
-    payload = await response.json()
-  } catch {
-    // 保留 HTTP 状态作为兜底错误。
-  }
-
-  if (response.status === 401) {
-    clearAccessToken()
-    notifyUnauthorized()
-  }
-
-  const record = payload as { message?: string; code?: number; data?: unknown } | null
-  throw new ApiError(
-    record?.message || `消息发送失败（${response.status}）`,
-    response.status,
-    record?.code,
-    record?.data,
-  )
+function asErrorData(value: unknown): MessageStreamErrorData {
+  if (!value || typeof value !== 'object') return {}
+  return value as MessageStreamErrorData
 }
 
 export async function listMessages(
@@ -133,6 +123,38 @@ export async function listMessages(
   }
 }
 
+/**
+ * 同步发送：等待后端完整调用模型后，一次性返回 user/assistant 两条消息。
+ * 这是 SSE 异常时的备用链路，响应格式保持统一 { code, data, message }。
+ */
+export async function sendMessage(
+  conversationId: string,
+  payload: { clientMessageId: string; content: string },
+  signal?: AbortSignal,
+): Promise<MessageSendResult> {
+  const data = await apiFetch<SendMessageResponse>(
+    `/conversations/${conversationId}/messages`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    },
+  )
+  return {
+    userMessage: normalizeMessage(data.userMessage),
+    assistantMessage: normalizeMessage(data.assistantMessage),
+    generationId: data.generationId,
+  }
+}
+
+/**
+ * SSE 发送：调用 /messages/stream，并把每个事件转换为类型化回调。
+ *
+ * 这里仍然属于 API 层：
+ * - 不修改聊天列表；
+ * - 不决定乐观消息怎么合并；
+ * - 只负责 HTTP/SSE 解析和错误转换。
+ */
 export async function streamMessage(
   conversationId: string,
   payload: { clientMessageId: string; content: string },
@@ -140,39 +162,32 @@ export async function streamMessage(
   signal?: AbortSignal,
 ): Promise<void> {
   const token = getAccessToken()
-  const headers = new Headers({
-    Accept: 'text/event-stream',
-    'Content-Type': 'application/json',
-  })
-  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const body = JSON.stringify(payload)
+  const headers = buildApiHeaders(
+    {
+      method: 'POST',
+      body,
+      signal,
+    },
+    { Accept: 'text/event-stream' },
+  )
 
   const response = await fetch(
-    `${API_BASE_URL}/conversations/${conversationId}/messages`,
+    `${API_BASE_URL}/conversations/${conversationId}/messages/stream`,
     {
       method: 'POST',
       headers,
       credentials: 'include',
-      body: JSON.stringify(payload),
+      body,
       signal,
     },
   )
 
-  if (!response.ok) await throwResponseError(response)
-
-  const contentType = response.headers.get('content-type') ?? ''
-
-  // 兼容后端先返回普通 JSON、之后再升级 SSE 的过渡阶段。
-  if (contentType.includes('application/json')) {
-    const body = (await response.json()) as {
-      code?: number
-      data?: unknown
-      message?: string
-    }
-    if (typeof body.code === 'number' && body.code !== ErrorCode.SUCCESS) {
-      throw new ApiError(body.message || '消息发送失败', response.status, body.code)
-    }
-    handlers.onSnapshot?.(body.data ?? body)
-    return
+  // prepare() 阶段的 4xx/5xx 仍然是普通 JSON 响应，复用统一错误处理。
+  if (!response.ok) {
+    const errorPayload = await readResponsePayload(response)
+    handleUnauthorized(response, token)
+    throw createApiError(response, errorPayload)
   }
 
   if (!response.body) {
@@ -182,6 +197,7 @@ export async function streamMessage(
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  let finished = false
 
   const dispatch = (event: SSEEvent) => {
     const data = parseJson(event.data)
@@ -190,29 +206,40 @@ export async function streamMessage(
       handlers.onMeta?.(data as MessageStreamMeta)
       return
     }
+
     if (event.event === 'delta') {
       const text = (data as { text?: string }).text ?? ''
       if (text) handlers.onDelta?.(text)
       return
     }
+
+    if (event.event === 'usage') {
+      handlers.onUsage?.(data as MessageStreamUsage)
+      return
+    }
+
     if (event.event === 'done') {
       handlers.onDone?.(data as MessageStreamDone)
       return
     }
+
     if (event.event === 'error') {
-      const message =
-        typeof data === 'string'
-          ? data
-          : ((data as { message?: string }).message ?? '模型生成失败')
-      throw new ApiError(message, 500, 'STREAM_ERROR')
+      const errorData = asErrorData(data)
+      throw new ApiError(
+        errorData.message || '模型生成失败',
+        // HTTP 响应头早已是 200，真正的业务错误在事件 payload 中。
+        response.status,
+        errorData.code ?? ErrorCode.EXTERNAL_SERVICE_ERROR,
+        data,
+      )
     }
-    if (event.event === 'snapshot') handlers.onSnapshot?.(data)
   }
 
   try {
     while (true) {
       const result = await reader.read()
       if (result.done) break
+
       buffer += decoder.decode(result.value, { stream: true }).replace(/\r\n/g, '\n')
 
       let boundary = buffer.indexOf('\n\n')
@@ -228,7 +255,15 @@ export async function streamMessage(
     buffer += decoder.decode()
     const finalEvent = parseSSEBlock(buffer.trim())
     if (finalEvent) dispatch(finalEvent)
+    finished = true
   } finally {
+    if (!finished) {
+      try {
+        await reader.cancel()
+      } catch {
+        // 请求已被 AbortController 取消时，cancel 也可能抛 AbortError，忽略即可。
+      }
+    }
     reader.releaseLock()
   }
 }

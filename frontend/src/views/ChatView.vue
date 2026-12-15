@@ -61,7 +61,6 @@ watch(
 
 onBeforeUnmount(() => {
   void store.flushConfig()
-  store.stopStreaming()
 })
 
 async function pickAssistant(key: AssistantKey) {

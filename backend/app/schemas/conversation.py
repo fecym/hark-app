@@ -51,6 +51,31 @@ class ConversationBaseOut(BaseModel):
     )
 
 
+class ConversationSummaryOut(BaseModel):
+    """会话列表项。
+
+    列表接口只返回列表页需要的字段，不返回完整 AIConfig 和消息列表，
+    同时补充前端需要的 assistantKey 和最近一条消息预览。
+    """
+
+    id: UUID
+    title: str
+    assistant_key: str
+    status: str
+    title_source: str
+    title_generated_at: datetime | None
+    last_message_at: datetime | None
+    message_preview: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        alias_generator=to_camel,
+        populate_by_name=True,
+    )
+
+
 class ConversationOut(ConversationBaseOut):
 
     ai_config: AIConfigOut | None

@@ -2,10 +2,15 @@ from sqlalchemy import func, select, tuple_, update
 
 from app.core.error_codes import ErrorCode
 from app.core.exceptions import BusinessRuleError, ResourceNotFoundError
-from app.models import AiConfigs, Conversation, Message
+from app.models import AiConfigs, AssistantPreset, Conversation, Message
 from app.models.message import MessageKind, MessageRole, MessageStatus
 from app.schemas.ai_config import AIConfigOut
-from app.schemas.conversation import ConversationBaseOut, ConversationCreate, ConversationOut
+from app.schemas.conversation import (
+    ConversationBaseOut,
+    ConversationCreate,
+    ConversationOut,
+    ConversationSummaryOut,
+)
 from app.schemas.message import MessageOut
 from app.utils.time import utc_now, utc_now_naive
 
@@ -163,24 +168,88 @@ class ConversationService:
         await self.db.commit()
         return res.rowcount > 0
 
-    async def get_list(self, user_id, *, limit=-1, offset=-1, status='active'):
-        if limit == -1 and offset == -1:
-            stmt = select(Conversation).where(Conversation.user_id == user_id, Conversation.status == status)
-        else:
-            stmt = select(Conversation).where(Conversation.user_id == user_id, Conversation.status == status).offset(
-                offset).limit(limit)
+    async def get_list(
+        self,
+        user_id,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        status: str = 'active',
+    ) -> list[ConversationSummaryOut]:
+        """查询会话列表，补齐助手 key 和最近一条消息预览。"""
+        # 相关子查询：取每个会话最近一条消息的内容作为列表预览。
+        # 消息按 created_at + id 倒序，和消息历史接口的排序规则保持一致。
+        latest_message_content = (
+            select(Message.content)
+            .where(Message.conversation_id == Conversation.id)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1)
+            .correlate(Conversation)
+            .scalar_subquery()
+        )
 
-        result = await self.db.execute(stmt)
-        return result.scalars().all()
+        stmt = (
+            select(
+                Conversation,
+                AssistantPreset.key.label('assistant_key'),
+                latest_message_content.label('message_preview'),
+            )
+            .join(AssistantPreset, Conversation.assistant_preset_id == AssistantPreset.id)
+            .where(
+                Conversation.user_id == user_id,
+                Conversation.status == status,
+            )
+            # 有最近消息的会话排前面；同一时间按 updated_at 和 id 稳定排序，
+            # 避免前端点击会话时列表位置随机变化。
+            .order_by(
+                Conversation.last_message_at.is_(None).asc(),
+                Conversation.last_message_at.desc(),
+                Conversation.updated_at.desc(),
+                Conversation.id.desc(),
+            )
+            .offset(offset)
+            .limit(limit)
+        )
+        rows = (await self.db.execute(stmt)).all()
 
-    async def get_count(self, user_id, *, limit=-1, offset=-1, status='active'):
-        if limit == -1 and offset == -1:
-            stmt = select(func.count()).where(Conversation.user_id == user_id, Conversation.status == status)
-        else:
-            stmt = select(func.count()).where(Conversation.user_id == user_id, Conversation.status == status).offset(
-                offset).limit(limit)
+        summaries: list[ConversationSummaryOut] = []
+        for conversation, assistant_key, message_preview in rows:
+            summaries.append(
+                ConversationSummaryOut(
+                    id=conversation.id,
+                    title=conversation.title or '',
+                    assistant_key=assistant_key,
+                    status=conversation.status,
+                    title_source=conversation.title_source,
+                    title_generated_at=conversation.title_generated_at,
+                    last_message_at=conversation.last_message_at,
+                    message_preview=(
+                        str(message_preview)[:80]
+                        if message_preview is not None
+                        else None
+                    ),
+                    created_at=conversation.created_at,
+                    updated_at=conversation.updated_at,
+                )
+            )
+        return summaries
+
+    async def get_count(self, user_id, *, status: str = 'active') -> int:
+        """统计当前用户指定状态的会话总数。
+
+        注意：COUNT 查询不能被分页 offset/limit 截断，否则第 2 页的 total
+        会变成 None 或 0。分页只作用于 get_list() 的查询。
+        """
+        stmt = (
+            select(func.count())
+            .select_from(Conversation)
+            .where(
+                Conversation.user_id == user_id,
+                Conversation.status == status,
+            )
+        )
         result = await self.db.execute(stmt)
-        return result.scalar()
+        return int(result.scalar_one() or 0)
 
     async def get_owned_conversation(
         self,

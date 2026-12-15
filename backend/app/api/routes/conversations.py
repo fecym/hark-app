@@ -50,13 +50,28 @@ async def create_conversation(
 async def page_conversations(
         service: ConversationServiceDep,
         current_user: CurrentUserDep,
-        page: Annotated[int, Query(title="Page number")] = 1,
-        page_size: Annotated[int, Query(title="Page size")] = 50,
+        page: Annotated[int, Query(ge=1, title="Page number")] = 1,
+        page_size: Annotated[
+            int,
+            Query(alias="pageSize", ge=1, le=100, title="Page size"),
+        ] = 50,
 ) -> JSONResponse:
     offset = (page - 1) * page_size
-    total = await service.get_count(current_user.id, limit=page_size, offset=offset)
-    conversation_list = await service.get_list(current_user.id, limit=page_size, offset=offset)
-    return success_response(message="会话分页查询成功", data={"total": total, "list": conversation_list})
+    total = await service.get_count(current_user.id)
+    conversation_list = await service.get_list(
+        current_user.id,
+        limit=page_size,
+        offset=offset,
+    )
+    has_more = offset + len(conversation_list) < total
+    return success_response(
+        message="会话分页查询成功",
+        data={
+            "list": conversation_list,
+            "total": total,
+            "hasMore": has_more,
+        },
+    )
 
 
 @router.get("/{conversation_id}")

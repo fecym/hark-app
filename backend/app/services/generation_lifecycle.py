@@ -183,6 +183,12 @@ class GenerationLifecycle:
             )
             raise self.internal_error(reservation) from exc
 
+        # _build_messages() 的 SELECT 会让 SQLAlchemy autobegin 开启一个隐式
+        # 只读事务。这里显式 commit 结束它，确保后续模型调用期间 Session
+        # 不占用事务/连接；项目 Session 使用 expire_on_commit=False，
+        # 已加载的 reservation 对象在 commit 后仍然可以直接读取。
+        await self.db.commit()
+
         return PreparedGeneration(
             reservation=reservation,
             api_key=api_key,

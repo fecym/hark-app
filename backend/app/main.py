@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -8,15 +9,28 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.error_handlers import register_exception_handlers
 from app.core.logging import configure_logging
-from app.db.session import engine
+from app.db.session import AsyncSessionLocal, engine
+from app.services.generation_recovery import fail_stale_running_generations
 
 # 在创建应用前配置应用日志，保证 app.* logger 有独立 stdout handler。
 configure_logging()
 
+logger = logging.getLogger("app.main")
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """应用生命周期：数据库结构由 Alembic 管理，这里只负责关闭连接。"""
+    """应用生命周期：启动时清理崩溃遗留任务，关闭时释放数据库连接。
+
+    数据库结构由 Alembic 管理；这里只做运行期恢复，不自动建表。
+    """
+    try:
+        async with AsyncSessionLocal() as db:
+            await fail_stale_running_generations(db)
+    except Exception:
+        # 启动恢复失败不能直接让应用无法提供其它接口；记录完整异常方便排查。
+        logger.exception("failed to recover stale generation runs on startup")
+
     yield
     await engine.dispose()
 

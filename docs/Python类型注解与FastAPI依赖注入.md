@@ -11,7 +11,8 @@
 
 相关文档：
 
-- [FastAPI依赖注入与Service规范.md](./FastAPI依赖注入与Service规范.md)
+- [后端架构与开发规范.md](./后端架构与开发规范.md)
+- [异常处理与接口鉴权.md](./异常处理与接口鉴权.md)
 
 ---
 
@@ -1033,3 +1034,120 @@ FastAPI：
 所以：
 
 > `db` 在 FastAPI 路由调用链中不需要手动传递，但函数本身仍然保留了 `db` 参数；普通 Python 调用时没有自动注入，仍然必须手动传入。
+
+
+---
+
+# 13. 本项目统一约定与常见问题
+
+## 13.1 Service 是否需要工厂函数
+
+当前项目统一写法：
+
+```python
+def get_xxx_service(db: DbSession) -> XxxService:
+    return XxxService(db)
+
+
+XxxServiceDep = Annotated[
+    XxxService,
+    Depends(get_xxx_service),
+]
+```
+
+判断规则：
+
+| Service 构造函数 | 推荐写法 |
+|---|---|
+| 没有构造参数 | 可以直接 `Depends(Service)` |
+| 需要 `db: AsyncSession` | 使用工厂函数 |
+| 有多个依赖（如 ConversationService） | 使用工厂函数 |
+| 构造函数里写 `Depends(...)` | 能运行，但会让 Service 依赖 FastAPI，不推荐 |
+
+原因：
+
+- Service 保持普通 Python 类，方便单元测试和直接调用；
+- DB Session 由 `get_db` 统一创建和关闭；
+- 路由只声明 `service: XxxServiceDep`，不需要自己实例化。
+
+不要直接：
+
+```python
+LLMProfilesServiceDep = Annotated[
+    LLMProfilesService,
+    Depends(LLMProfilesService),
+]
+```
+
+因为 FastAPI 会把 `__init__(self, db: AsyncSession)` 里的 `db` 当成请求参数解析，容易看到：
+
+```text
+FastAPIError: Invalid args for response field!
+```
+
+## 13.2 Router 鉴权和当前用户是两回事
+
+```python
+router = APIRouter(dependencies=[Depends(get_current_user)])
+```
+
+只表示这个 Router 下的接口必须登录，不会自动把 `User` 放进函数参数。
+
+需要用户数据时还要写：
+
+```python
+async def route(current_user: CurrentUserDep):
+    ...
+```
+
+只需要鉴权、不需要用户对象的接口可以不写 `current_user`。
+
+## 13.3 新增一个模块的推荐顺序
+
+以新增模型配置模块为例：
+
+```text
+1. models/xxx.py
+2. models/__init__.py 导入模型
+3. Alembic migration
+4. schemas/xxx.py
+5. service（复杂查询再提取 repository）
+6. deps.py 定义工厂函数和 XxxServiceDep
+7. routes/xxx.py
+8. 前端 api/xxx.ts
+9. tests
+10. 文档
+```
+
+顺序的原因：
+
+1. 先确定 ORM 字段，才能生成迁移；
+2. 模型必须在 `models/__init__.py` 被导入，Alembic 才能发现；
+3. Schema 决定请求校验和 camelCase 响应；
+4. Service 负责业务、事务和异常；
+5. deps 只做对象组装；
+6. Route 最后接 HTTP；
+7. 前端只调用 API 模块，不直接拼请求。
+
+当前 LLM Profile 的实际阅读顺序：
+
+```text
+backend/app/models/llm_profiles.py
+backend/app/schemas/llm_profile.py
+backend/app/services/llm_profiles_service.py
+backend/app/api/deps.py
+backend/app/api/routes/llm_profiles.py
+frontend/src/api/llmProfiles.ts
+frontend/src/composables/useLlmProfiles.ts
+frontend/src/views/SettingsView.vue
+```
+
+## 13.4 常见错误速查
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `Invalid args for response field ... AsyncSession` | 直接 `Depends(Service)`，构造函数有 `db: AsyncSession` | 加工厂函数 `get_xxx_service(db: DbSession)` |
+| Router 已加鉴权，路由里拿不到用户 | 鉴权依赖只检查，不注入返回值 | 路由参数声明 `CurrentUserDep` |
+| 普通 Python 调用 `get_xxx_service()` 报缺少 `db` | Python 不会自动执行依赖注入 | 测试或直接调用时手动传 Session |
+| `db` 不需要手动传但函数里还写参数 | FastAPI 在请求阶段解析 `DbSession` 并填入 | 这是设计行为，不是重复传参 |
+| 同一请求重复查询用户 | 多次声明相同依赖 | FastAPI 默认缓存同一次请求的依赖结果 |

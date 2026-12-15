@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -57,4 +57,13 @@ class GenerationRun(Base):
 
     __table_args__ = (
         Index("ix_generation_runs_conversation_status", "conversation_id", "status"),
+        # 同一会话最多只能有一个 running 任务。
+        # PostgreSQL 和 SQLite 支持部分唯一索引；MySQL 没有部分索引，迁移会按方言条件创建。
+        Index(
+            "uq_generation_runs_one_running_per_conversation",
+            "conversation_id",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+            sqlite_where=text("status = 'running'"),
+        ),
     )

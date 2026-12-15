@@ -14,6 +14,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.error_codes import ErrorCode
@@ -134,13 +135,29 @@ class GenerationLifecycle:
         )
 
         # T1：先保存用户消息、assistant 占位和 GenerationRun。
-        reservation = await self._reserve_generation(
-            conversation=conversation,
-            ai_config=ai_config,
-            profile=profile,
-            content=content,
-            client_message_id=client_message_id,
-        )
+        try:
+            reservation = await self._reserve_generation(
+                conversation=conversation,
+                ai_config=ai_config,
+                profile=profile,
+                content=content,
+                client_message_id=client_message_id,
+            )
+        except IntegrityError:
+            # 并发请求可能同时通过前面的 _ensure_no_running_generation 查询，
+            # 随后由数据库的“每会话一个 running”部分唯一索引拦住第二个请求。
+            # 这里把数据库冲突还原成业务上的 40904，而不是让全局处理器返回 40901。
+            await self.db.rollback()
+            existing = await self._get_idempotent_result(
+                conversation_id,
+                client_message_id,
+            )
+            if existing is not None:
+                return ExistingGenerationResult(result=existing)
+            # 不是同一 clientMessageId 的冲突：再检查是否已有 running 任务。
+            await self._ensure_no_running_generation(conversation_id)
+            # 既不是幂等冲突也不是 running 冲突，说明是其他完整性错误，继续抛出。
+            raise
 
         # 上下文构建属于准备阶段，失败时保留 T1 记录并标记 failed，
         # 同步和 SSE 都走同一套失败处理。

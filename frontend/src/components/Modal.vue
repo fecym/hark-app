@@ -48,7 +48,7 @@ onBeforeUnmount(() => {
     <Transition name="modal">
       <div
         v-if="open"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/30 p-4 backdrop-blur-[2px]"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/30 p-4 backdrop-blur-[2px]"
         role="presentation"
         @mousedown.self="emit('close')"
       >
@@ -57,16 +57,16 @@ onBeforeUnmount(() => {
           aria-modal="true"
           aria-labelledby="modal-title"
           :class="[
-            'max-h-[85vh] w-full overflow-y-auto rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl shadow-stone-900/10',
+            'max-h-[85vh] w-full overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl shadow-zinc-900/10',
             widthClass,
           ]"
         >
           <div class="flex items-start justify-between gap-4">
             <div>
-              <h2 id="modal-title" class="text-base font-semibold text-stone-800">
+              <h2 id="modal-title" class="text-base font-semibold text-zinc-800">
                 {{ title }}
               </h2>
-              <p v-if="description" class="mt-1 text-xs leading-5 text-stone-500">
+              <p v-if="description" class="mt-1 text-xs leading-5 text-zinc-500">
                 {{ description }}
               </p>
             </div>

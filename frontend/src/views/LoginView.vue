@@ -52,7 +52,7 @@ async function submit() {
       <label class="field-label">
         邮箱 / 手机号
         <span class="relative mt-1.5 block">
-          <Mail :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-300" />
+          <Mail :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-300" />
           <input
             v-model="form.username"
             type="text"
@@ -66,7 +66,7 @@ async function submit() {
       <label class="field-label">
         密码
         <span class="relative mt-1.5 block">
-          <LockKeyhole :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-300" />
+          <LockKeyhole :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-300" />
           <input
             v-model="form.password"
             :type="showPassword ? 'text' : 'password'"
@@ -76,7 +76,7 @@ async function submit() {
           />
           <button
             type="button"
-            class="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-stone-400 hover:bg-stone-100 hover:text-stone-600"
+            class="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-600"
             :aria-label="showPassword ? '隐藏密码' : '显示密码'"
             @click="showPassword = !showPassword"
           >
@@ -101,9 +101,9 @@ async function submit() {
       </button>
     </form>
 
-    <p class="mt-6 text-center text-xs text-stone-400">
+    <p class="mt-6 text-center text-xs text-zinc-500">
       还没有账号？
-      <RouterLink class="font-medium text-blue-600 hover:text-blue-700" to="/register">
+      <RouterLink class="font-medium text-brand-600 hover:text-brand-700" to="/register">
         创建账号
       </RouterLink>
     </p>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { Check, Copy, LoaderCircle, Sparkles } from '@lucide/vue'
-import { getAssistant } from '../data/assistants'
 import { formatTime } from '../lib/format'
 import type { ChatMessage, Conversation } from '../types/chat'
 
@@ -18,7 +17,6 @@ const emit = defineEmits<{
 const listRef = ref<HTMLDivElement | null>(null)
 const atBottom = ref(true)
 const copiedId = ref<string | null>(null)
-const assistant = computed(() => getAssistant(props.conversation.assistantKey))
 
 const kinds: Partial<Record<ChatMessage['kind'], string>> = {
   gameQuestion: '题目',
@@ -84,7 +82,7 @@ onMounted(() => {
       <button
         v-if="hasMore"
         type="button"
-        class="mx-auto flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-[10px] text-stone-500 shadow-sm transition hover:border-blue-200 hover:text-blue-600"
+        class="mx-auto flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-[11px] text-zinc-500 shadow-sm transition hover:border-brand-200 hover:text-brand-600"
         :disabled="loadingOlder"
         @click="emit('loadOlder')"
       >
@@ -92,20 +90,20 @@ onMounted(() => {
         加载更早消息
       </button>
 
-      <div class="flex items-center justify-center gap-2 py-1 text-[10px] text-stone-400">
-        <span class="h-px w-12 bg-stone-200" />
+      <div class="flex items-center justify-center gap-2 py-1 text-[11px] text-zinc-500">
+        <span class="h-px w-12 bg-zinc-200" />
         对话记录
-        <span class="h-px w-12 bg-stone-200" />
+        <span class="h-px w-12 bg-zinc-200" />
       </div>
 
       <div
         v-if="conversation.messages.length === 0"
-        class="mt-24 flex flex-col items-center text-center text-stone-400"
+        class="mt-24 flex flex-col items-center text-center text-zinc-500"
       >
-        <span class="grid size-12 place-items-center rounded-2xl bg-blue-50 text-blue-500">
+        <span class="grid size-12 place-items-center rounded-2xl bg-brand-50 text-brand-500">
           <Sparkles :size="21" />
         </span>
-        <p class="mt-4 text-sm font-medium text-stone-600">从一句很小的话开始</p>
+        <p class="mt-4 text-sm font-medium text-zinc-600">从一句很小的话开始</p>
         <p class="mt-1 text-xs">不用组织好语言，想到什么就说什么。</p>
       </div>
 
@@ -117,13 +115,6 @@ onMounted(() => {
           message.role === 'user' ? 'flex-row-reverse' : '',
         ]"
       >
-        <span
-          v-if="message.role === 'assistant'"
-          class="grid size-8 shrink-0 place-items-center rounded-xl bg-stone-100 text-[11px] font-semibold text-stone-500"
-        >
-          {{ assistant.shortName }}
-        </span>
-
         <div
           :class="[
             'flex max-w-[82%] flex-col',
@@ -133,9 +124,9 @@ onMounted(() => {
           <span
             v-if="kinds[message.kind]"
             :class="[
-              'mb-1 rounded-full px-2 py-0.5 text-[9px] font-medium',
+              'mb-1 rounded-full px-2 py-0.5 text-[10px] font-medium',
               message.role === 'user'
-                ? 'bg-blue-100 text-blue-600'
+                ? 'bg-brand-100 text-brand-600'
                 : 'bg-amber-50 text-amber-700',
             ]"
           >
@@ -146,32 +137,32 @@ onMounted(() => {
             :class="[
               'relative whitespace-pre-wrap break-words rounded-2xl px-4 py-2.5 text-[14px] leading-7 shadow-sm',
               message.role === 'user'
-                ? 'rounded-br-md bg-blue-600 text-white shadow-blue-600/10'
+                ? 'rounded-br-md bg-brand-600 text-white shadow-brand-600/10'
                 : isGameMessage(message)
-                  ? 'rounded-bl-md border border-amber-200 bg-amber-50 text-stone-700 shadow-amber-900/[0.03]'
-                  : 'rounded-bl-md border border-stone-200/80 bg-white text-stone-700 shadow-stone-900/[0.03]',
+                  ? 'rounded-bl-md border border-amber-200/70 bg-[#FAF5EC] text-zinc-700 shadow-amber-900/[0.03]'
+                  : 'rounded-bl-md border border-zinc-200/70 bg-white text-zinc-700 shadow-zinc-900/[0.025]',
               message.status === 'failed' ? 'border-red-200 bg-red-50 text-red-700' : '',
             ]"
           >
             {{ message.content
             }}<span
               v-if="message.status === 'streaming'"
-              class="ml-0.5 inline-block h-[1em] w-1 translate-y-[2px] animate-pulse rounded-full bg-blue-400"
+              class="ml-0.5 inline-block h-[1em] w-1 translate-y-[2px] animate-pulse rounded-full bg-brand-400"
             />
-            <span v-if="message.status === 'pending'" class="ml-2 text-[10px] opacity-60">
+            <span v-if="message.status === 'pending'" class="ml-2 text-[11px] opacity-60">
               发送中…
             </span>
-            <span v-if="message.status === 'cancelled'" class="ml-2 text-[10px] opacity-60">
+            <span v-if="message.status === 'cancelled'" class="ml-2 text-[11px] opacity-60">
               已停止
             </span>
-            <span v-if="message.status === 'failed'" class="ml-2 text-[10px] opacity-70">
+            <span v-if="message.status === 'failed'" class="ml-2 text-[11px] opacity-70">
               发送失败
             </span>
           </div>
 
           <div
             :class="[
-              'mt-1 flex items-center gap-2 px-1 text-[10px] text-stone-400',
+              'mt-1 flex items-center gap-2 px-1 text-[11px] text-zinc-500',
               message.role === 'user' ? 'flex-row-reverse' : '',
             ]"
           >
@@ -183,7 +174,7 @@ onMounted(() => {
                 message.status !== 'streaming'
               "
               type="button"
-              class="flex items-center gap-1 opacity-0 transition hover:text-stone-600 group-hover:opacity-100"
+              class="flex items-center gap-1 opacity-0 transition hover:text-zinc-600 group-hover:opacity-100"
               @click="copyMessage(message)"
             >
               <Check v-if="copiedId === message.id" :size="11" />

@@ -20,7 +20,7 @@ const assistant = computed(() =>
 </script>
 
 <template>
-  <header class="flex h-16 shrink-0 items-center gap-3 border-b border-stone-200/80 bg-white/80 px-4 backdrop-blur-xl sm:px-5">
+  <header class="flex h-16 shrink-0 items-center gap-3 border-b border-zinc-200/60 bg-[#FFFFFF] px-4 sm:px-5">
     <button
       type="button"
       class="icon-button lg:hidden"
@@ -32,17 +32,17 @@ const assistant = computed(() =>
 
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2">
-        <h1 class="min-w-0 truncate text-[15px] font-semibold tracking-tight text-stone-800">
-          {{ conversation?.title ?? '小记' }}
+        <h1 class="min-w-0 truncate text-[15px] font-semibold tracking-tight text-zinc-800">
+          {{ conversation?.title ?? 'Hark' }}
         </h1>
         <span
           v-if="assistant"
-          class="hidden rounded-full bg-stone-100 px-2 py-0.5 text-[10px] text-stone-500 sm:inline"
+          class="hidden rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-500 sm:inline"
         >
           {{ assistant.name }}
         </span>
       </div>
-      <p class="mt-0.5 text-[10px] text-stone-400">
+      <p class="mt-0.5 text-[11px] text-zinc-500">
         {{ assistant?.description ?? '点左上角选择助手开始' }}
       </p>
     </div>

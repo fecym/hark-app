@@ -119,21 +119,21 @@ function requestDelete(conversation: ConversationSummary) {
 </script>
 
 <template>
-  <div class="flex h-full w-[276px] flex-col border-r border-stone-200/80 bg-white/90 backdrop-blur-xl">
-    <header class="flex items-center justify-between border-b border-stone-100 px-4 py-4">
+  <div class="flex h-full w-[276px] flex-col border-r border-zinc-200/60 bg-[#FAFAFA]">
+    <header class="flex items-center justify-between border-b border-zinc-200/60 px-4 py-4">
       <div class="flex items-center gap-2.5">
-        <span class="grid size-9 place-items-center rounded-xl bg-blue-600 text-white shadow-sm shadow-blue-600/25">
+        <span class="grid size-9 place-items-center rounded-xl bg-brand-600 text-white shadow-sm shadow-brand-600/25">
           <MessageCircleHeart :size="19" />
         </span>
         <div>
-          <div class="text-[15px] font-semibold tracking-tight text-stone-800">Hark</div>
-          <div class="text-[10px] tracking-wide text-stone-400">慢一点，也可以</div>
+          <div class="text-[15px] font-semibold tracking-tight text-zinc-800">Hark</div>
+          <div class="text-[11px] tracking-wide text-zinc-500">慢一点，也可以</div>
         </div>
       </div>
       <div class="flex items-center gap-1">
         <button
           type="button"
-          class="icon-button text-blue-600"
+          class="icon-button text-brand-600"
           aria-label="新建会话"
           @click="emit('new')"
         >
@@ -152,13 +152,13 @@ function requestDelete(conversation: ConversationSummary) {
 
     <div class="flex items-center justify-between px-4 pb-2 pt-4">
       <span class="section-label">最近对话</span>
-      <span class="text-[10px] text-stone-400">{{ store.sortedConversations.length }} 个</span>
+      <span class="text-[11px] text-zinc-500">{{ store.sortedConversations.length }} 个</span>
     </div>
 
     <nav class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
       <div
         v-if="store.loadingConversations"
-        class="mx-2 mt-3 flex items-center justify-center gap-2 rounded-xl border border-stone-100 px-4 py-6 text-xs text-stone-400"
+        class="mx-2 mt-3 flex items-center justify-center gap-2 rounded-xl border border-zinc-100 px-4 py-6 text-xs text-zinc-500"
       >
         <RefreshCw :size="13" class="animate-spin" />
         正在加载会话
@@ -174,13 +174,13 @@ function requestDelete(conversation: ConversationSummary) {
       </div>
       <div
         v-else-if="store.sortedConversations.length === 0"
-        class="mx-2 mt-3 rounded-xl border border-dashed border-stone-200 px-4 py-6 text-center text-xs leading-6 text-stone-400"
+        class="mx-2 mt-3 rounded-xl border border-dashed border-zinc-200 px-4 py-6 text-center text-xs leading-6 text-zinc-500"
       >
         还没有对话<br />选个助手开始吧
       </div>
 
       <div v-else class="space-y-1">
-        <p v-if="store.error" class="mb-2 rounded-lg bg-red-50 px-2.5 py-2 text-[10px] leading-5 text-red-600">
+        <p v-if="store.error" class="mb-2 rounded-lg bg-red-50 px-2.5 py-2 text-[11px] leading-5 text-red-600">
           {{ store.error }}
         </p>
 
@@ -190,8 +190,8 @@ function requestDelete(conversation: ConversationSummary) {
           :class="[
             'group relative flex items-center rounded-xl transition',
             conversation.id === store.currentId
-              ? 'bg-blue-50 text-blue-950 shadow-[inset_0_0_0_1px_rgb(191_219_254)]'
-              : 'text-stone-700 hover:bg-stone-50',
+              ? 'bg-white text-brand-900 ring-1 ring-inset ring-brand-200'
+              : 'text-zinc-700 hover:bg-white/55',
           ]"
         >
           <template v-if="editingId === conversation.id">
@@ -201,12 +201,12 @@ function requestDelete(conversation: ConversationSummary) {
                 v-model="draftTitle"
                 type="text"
                 maxlength="100"
-                class="w-full rounded-lg border border-blue-300 bg-white px-2 py-1.5 text-[12px] font-medium text-stone-800 outline-none ring-2 ring-blue-100"
+                class="w-full rounded-lg border border-brand-300 bg-white px-2 py-1.5 text-[12px] font-medium text-zinc-800 outline-none ring-2 ring-brand-100"
                 aria-label="修改会话标题"
                 @keydown="handleRenameKeydown($event, conversation)"
                 @input="titleError = ''"
               />
-              <p v-if="titleError" class="mt-1 text-[9px] text-red-500">{{ titleError }}</p>
+              <p v-if="titleError" class="mt-1 text-[10px] text-red-500">{{ titleError }}</p>
             </div>
             <button
               type="button"
@@ -220,7 +220,7 @@ function requestDelete(conversation: ConversationSummary) {
             </button>
             <button
               type="button"
-              class="mr-1.5 grid size-7 shrink-0 place-items-center rounded-lg text-stone-400 hover:bg-stone-100"
+              class="mr-1.5 grid size-7 shrink-0 place-items-center rounded-lg text-zinc-500 hover:bg-zinc-100"
               aria-label="取消修改"
               :disabled="savingTitle"
               @click="cancelRename"
@@ -240,8 +240,8 @@ function requestDelete(conversation: ConversationSummary) {
                   :class="[
                     'mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg text-[11px] font-semibold',
                     conversation.id === store.currentId
-                      ? 'bg-blue-100 text-blue-700'
-                      : 'bg-stone-100 text-stone-500',
+                      ? 'bg-brand-100 text-brand-700'
+                      : 'bg-zinc-100 text-zinc-500',
                   ]"
                 >
                   {{ getAssistant(conversation.assistantKey).shortName }}
@@ -253,10 +253,10 @@ function requestDelete(conversation: ConversationSummary) {
                     </span>
                     <span
                       v-if="store.sending && store.currentId === conversation.id"
-                      class="size-1.5 shrink-0 animate-pulse rounded-full bg-blue-500"
+                      class="size-1.5 shrink-0 animate-pulse rounded-full bg-brand-500"
                     />
                   </span>
-                  <span class="mt-0.5 flex items-center justify-between gap-2 text-[10px] text-stone-400">
+                  <span class="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-zinc-500">
                     <span class="truncate">
                       {{ conversation.messagePreview || getAssistant(conversation.assistantKey).name }}
                     </span>
@@ -270,7 +270,7 @@ function requestDelete(conversation: ConversationSummary) {
 
             <button
               type="button"
-              class="mr-1.5 grid size-7 shrink-0 place-items-center rounded-lg text-stone-400 opacity-100 transition hover:bg-stone-100 hover:text-stone-700 focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+              class="mr-1.5 grid size-7 shrink-0 place-items-center rounded-lg text-zinc-500 opacity-100 transition hover:bg-zinc-100 hover:text-zinc-700 focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
               :aria-label="`更多操作：${conversation.title}`"
               @click.stop="toggleMenu(conversation.id)"
             >
@@ -279,12 +279,12 @@ function requestDelete(conversation: ConversationSummary) {
 
             <div
               v-if="openMenuId === conversation.id"
-              class="absolute right-2 top-10 z-30 w-32 overflow-hidden rounded-xl border border-stone-200 bg-white py-1 shadow-xl shadow-stone-900/10"
+              class="absolute right-2 top-10 z-30 w-32 overflow-hidden rounded-xl border border-zinc-200 bg-white py-1 shadow-xl shadow-zinc-900/10"
               @click.stop
             >
               <button
                 type="button"
-                class="flex w-full items-center gap-2 px-3 py-2 text-left text-[11px] text-stone-600 hover:bg-stone-50 hover:text-stone-800"
+                class="flex w-full items-center gap-2 px-3 py-2 text-left text-[11px] text-zinc-600 hover:bg-zinc-50 hover:text-zinc-800"
                 @click="startRename(conversation)"
               >
                 <Pencil :size="12" />
@@ -292,7 +292,7 @@ function requestDelete(conversation: ConversationSummary) {
               </button>
               <button
                 type="button"
-                class="flex w-full items-center gap-2 px-3 py-2 text-left text-[11px] text-stone-600 hover:bg-amber-50 hover:text-amber-700"
+                class="flex w-full items-center gap-2 px-3 py-2 text-left text-[11px] text-zinc-600 hover:bg-amber-50 hover:text-amber-700"
                 @click="requestArchive(conversation)"
               >
                 <Archive :size="12" />
@@ -312,9 +312,9 @@ function requestDelete(conversation: ConversationSummary) {
       </div>
     </nav>
 
-    <footer class="border-t border-stone-100 p-3">
+    <footer class="border-t border-zinc-100 p-3">
       <UserMenu class="mb-2" />
-      <p class="px-2.5 text-[10px] leading-5 text-stone-400">会话与消息已同步到你的账号</p>
+      <p class="px-2.5 text-[11px] leading-5 text-zinc-500">会话与消息已同步到你的账号</p>
     </footer>
   </div>
 </template>

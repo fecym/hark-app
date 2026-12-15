@@ -107,12 +107,12 @@ async function deleteConversation(id: string) {
 </script>
 
 <template>
-  <div class="relative flex h-dvh overflow-hidden bg-[#f7f5ef] text-stone-700">
+  <div class="relative flex h-dvh overflow-hidden bg-[#F1F1F2] text-zinc-700">
     <button
       v-if="store.sidebarOpen"
       type="button"
       aria-label="关闭会话列表"
-      class="fixed inset-0 z-30 bg-stone-950/20 backdrop-blur-[1px] lg:hidden"
+      class="fixed inset-0 z-30 bg-zinc-950/20 backdrop-blur-[1px] lg:hidden"
       @click="store.sidebarOpen = false"
     />
 
@@ -131,7 +131,7 @@ async function deleteConversation(id: string) {
       />
     </aside>
 
-    <main class="flex min-w-0 flex-1 flex-col bg-[#fbfaf7]">
+    <main class="flex min-w-0 flex-1 flex-col bg-[#FFFFFF]">
       <ChatHeader
         :conversation="conversation"
         @open-sidebar="store.sidebarOpen = true"
@@ -147,9 +147,9 @@ async function deleteConversation(id: string) {
 
       <div
         v-if="store.loadingConversation"
-        class="flex flex-1 flex-col items-center justify-center gap-3 text-xs text-stone-400"
+        class="flex flex-1 flex-col items-center justify-center gap-3 text-xs text-zinc-500"
       >
-        <LoaderCircle :size="22" class="animate-spin text-blue-500" />
+        <LoaderCircle :size="22" class="animate-spin text-brand-500" />
         正在加载会话…
       </div>
 
@@ -174,13 +174,13 @@ async function deleteConversation(id: string) {
         v-else
         class="flex flex-1 flex-col items-center justify-center px-6 text-center"
       >
-        <span class="grid size-16 place-items-center rounded-3xl bg-blue-50 text-blue-500 shadow-sm shadow-blue-500/10">
+        <span class="grid size-16 place-items-center rounded-3xl bg-brand-50 text-brand-500 shadow-sm shadow-brand-500/10">
           <MessageCircleHeart :size="28" />
         </span>
-        <h2 class="mt-5 text-lg font-semibold tracking-tight text-stone-700">
+        <h2 class="mt-5 text-lg font-semibold tracking-tight text-zinc-700">
           今天想从哪里说起？
         </h2>
-        <p class="mt-2 max-w-xs text-xs leading-6 text-stone-400">
+        <p class="mt-2 max-w-xs text-xs leading-6 text-zinc-500">
           选一个助手，或者只是把此刻脑子里的一句话放下来。
         </p>
         <p v-if="store.error" class="mt-3 max-w-sm text-[11px] leading-5 text-red-500">
@@ -201,7 +201,7 @@ async function deleteConversation(id: string) {
       v-if="store.configOpen && conversation"
       type="button"
       aria-label="关闭 AI 配置"
-      class="fixed inset-0 z-30 bg-stone-950/20 backdrop-blur-[1px] xl:hidden"
+      class="fixed inset-0 z-30 bg-zinc-950/20 backdrop-blur-[1px] xl:hidden"
       @click="store.configOpen = false"
     />
 
@@ -216,12 +216,12 @@ async function deleteConversation(id: string) {
         :conversation="conversation"
         @close="store.configOpen = false"
       />
-      <div v-else class="flex h-full w-[320px] flex-col border-l border-stone-200/80 bg-white/90">
-        <header class="flex h-16 items-center border-b border-stone-100 px-4 text-sm font-semibold text-stone-800">
+      <div v-else class="flex h-full w-[320px] flex-col border-l border-zinc-200/60 bg-[#FAFAFA]">
+        <header class="flex h-16 items-center border-b border-zinc-100 px-4 text-sm font-semibold text-zinc-800">
           AI 配置
         </header>
-        <div class="flex flex-1 flex-col items-center justify-center px-6 text-center text-stone-400">
-          <SlidersHorizontal :size="24" class="text-stone-300" />
+        <div class="flex flex-1 flex-col items-center justify-center px-6 text-center text-zinc-500">
+          <SlidersHorizontal :size="24" class="text-zinc-300" />
           <p class="mt-3 text-xs">选中会话后可配置</p>
         </div>
       </div>

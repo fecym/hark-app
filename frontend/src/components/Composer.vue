@@ -58,16 +58,16 @@ function handleKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="shrink-0 border-t border-stone-200/80 bg-white/85 px-3 pb-3 pt-2.5 backdrop-blur-xl sm:px-5 sm:pb-4">
+  <div class="shrink-0 border-t border-zinc-200/60 bg-[#FFFFFF] px-3 pb-3 pt-2.5 sm:px-5 sm:pb-4">
     <div class="mx-auto max-w-3xl">
-      <div class="flex items-end gap-2 rounded-2xl border border-stone-200 bg-white p-2 shadow-sm shadow-stone-900/[0.03] transition focus-within:border-blue-300 focus-within:ring-4 focus-within:ring-blue-100/60">
+      <div class="flex items-end gap-2 rounded-2xl border border-zinc-200 bg-white p-2 shadow-sm shadow-zinc-900/[0.03] transition focus-within:border-brand-300 focus-within:ring-4 focus-within:ring-brand-100/60">
         <textarea
           ref="textareaRef"
           v-model="text"
           rows="1"
           :maxlength="maxLength"
           :disabled="disabled"
-          class="max-h-36 min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-[14px] leading-6 text-stone-700 outline-none placeholder:text-stone-300 disabled:cursor-not-allowed disabled:opacity-50"
+          class="max-h-36 min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-[14px] leading-6 text-zinc-700 outline-none placeholder:text-zinc-300 disabled:cursor-not-allowed disabled:opacity-50"
           :placeholder="placeholder"
           @compositionstart="composing = true"
           @compositionend="composing = false"
@@ -77,7 +77,7 @@ function handleKeydown(event: KeyboardEvent) {
         <button
           v-if="canStop"
           type="button"
-          class="grid size-9 shrink-0 place-items-center rounded-xl bg-stone-800 text-white transition hover:bg-stone-900"
+          class="grid size-9 shrink-0 place-items-center rounded-xl bg-zinc-800 text-white transition hover:bg-zinc-900"
           aria-label="停止生成"
           @click="store.stopSending()"
         >
@@ -87,7 +87,7 @@ function handleKeydown(event: KeyboardEvent) {
           v-else
           type="button"
           :disabled="!text.trim() || disabled"
-          class="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400"
+          class="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-600 text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500"
           aria-label="发送消息"
           @click="submit"
         >
@@ -96,7 +96,7 @@ function handleKeydown(event: KeyboardEvent) {
         </button>
       </div>
 
-      <div class="flex items-center justify-between px-2 pt-1.5 text-[10px] text-stone-400">
+      <div class="flex items-center justify-between px-2 pt-1.5 text-[11px] text-zinc-500">
         <span>{{ canStop ? '正在流式生成，点击方形按钮可停止' : 'Enter 发送 · Shift + Enter 换行' }}</span>
         <span>{{ Array.from(text).length }}/{{ maxLength }}</span>
       </div>

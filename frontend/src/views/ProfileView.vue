@@ -142,21 +142,21 @@ async function logout() {
 </script>
 
 <template>
-  <div class="min-h-dvh bg-[#f7f5ef]">
-    <header class="border-b border-stone-200/80 bg-white/85 backdrop-blur-xl">
+  <div class="min-h-dvh bg-[#FAFAFA]">
+    <header class="border-b border-zinc-200/60 bg-[#FAFAFA]">
       <div class="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4 sm:px-6">
         <RouterLink to="/" class="icon-button" aria-label="返回聊天">
           <ArrowLeft :size="18" />
         </RouterLink>
         <div class="flex items-center gap-2">
-          <span class="grid size-8 place-items-center rounded-xl bg-blue-600 text-white">
+          <span class="grid size-8 place-items-center rounded-xl bg-brand-600 text-white">
             <MessageCircleHeart :size="16" />
           </span>
-          <span class="text-sm font-semibold text-stone-800">小记</span>
+          <span class="text-sm font-semibold text-zinc-800">Hark</span>
         </div>
-        <span class="text-stone-300">/</span>
-        <span class="text-xs text-stone-500">个人中心</span>
-        <RouterLink to="/" class="ml-auto text-xs text-blue-600 hover:text-blue-700">
+        <span class="text-zinc-300">/</span>
+        <span class="text-xs text-zinc-500">个人中心</span>
+        <RouterLink to="/" class="ml-auto text-xs text-brand-600 hover:text-brand-700">
           返回聊天
         </RouterLink>
       </div>
@@ -164,28 +164,28 @@ async function logout() {
 
     <main class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
       <div class="mb-7">
-        <h1 class="text-2xl font-semibold tracking-tight text-stone-800">个人中心</h1>
-        <p class="mt-1.5 text-xs text-stone-400">管理你的昵称、密码和登录状态。</p>
+        <h1 class="text-2xl font-semibold tracking-tight text-zinc-800">个人中心</h1>
+        <p class="mt-1.5 text-xs text-zinc-500">管理你的昵称、密码和登录状态。</p>
       </div>
 
       <div v-if="user" class="grid gap-5 lg:grid-cols-[280px_1fr]">
         <aside class="space-y-4">
-          <section class="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm shadow-stone-900/[0.03]">
+          <section class="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm shadow-zinc-900/[0.03]">
             <div class="flex flex-col items-center text-center">
-              <div class="grid size-20 place-items-center rounded-3xl bg-blue-50 text-2xl font-semibold text-blue-600">
+              <div class="grid size-20 place-items-center rounded-3xl bg-brand-100 text-2xl font-semibold text-brand-700">
                 {{ avatarInitial }}
               </div>
-              <h2 class="mt-4 text-base font-semibold text-stone-800">{{ user.displayName }}</h2>
-              <p class="mt-1 text-xs text-stone-400">Hark 用户</p>
+              <h2 class="mt-4 text-base font-semibold text-zinc-800">{{ user.displayName }}</h2>
+              <p class="mt-1 text-xs text-zinc-500">Hark 用户</p>
             </div>
 
-            <div class="mt-6 space-y-3 border-t border-stone-100 pt-5 text-[11px] text-stone-500">
+            <div class="mt-6 space-y-3 border-t border-zinc-100 pt-5 text-[11px] text-zinc-500">
               <div class="flex items-center gap-2">
-                <Mail :size="14" class="text-stone-300" />
+                <Mail :size="14" class="text-zinc-300" />
                 <span class="min-w-0 truncate">{{ user.email }}</span>
               </div>
               <div class="flex items-center gap-2">
-                <CalendarDays :size="14" class="text-stone-300" />
+                <CalendarDays :size="14" class="text-zinc-300" />
                 <span>{{ joinedAt }} 加入</span>
               </div>
               <div class="flex items-center gap-2">
@@ -198,7 +198,7 @@ async function logout() {
           <button
             type="button"
             :disabled="loggingOut"
-            class="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-xs text-stone-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
+            class="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs text-zinc-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
             @click="logout"
           >
             <LoaderCircle v-if="loggingOut" :size="14" class="animate-spin" />
@@ -208,14 +208,14 @@ async function logout() {
         </aside>
 
         <div class="space-y-5">
-          <section class="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm shadow-stone-900/[0.03] sm:p-6">
+          <section class="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm shadow-zinc-900/[0.03] sm:p-6">
             <div class="flex items-start gap-3">
-              <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-stone-100 text-stone-500">
+              <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-zinc-100 text-zinc-500">
                 <UserRound :size="17" />
               </span>
               <div>
-                <h2 class="text-sm font-semibold text-stone-800">基本信息</h2>
-                <p class="mt-1 text-[11px] text-stone-400">昵称会显示在侧栏和个人中心。</p>
+                <h2 class="text-sm font-semibold text-zinc-800">基本信息</h2>
+                <p class="mt-1 text-[11px] text-zinc-500">昵称会显示在侧栏和个人中心。</p>
               </div>
             </div>
 
@@ -232,12 +232,12 @@ async function logout() {
               </label>
               <label class="field-label">
                 邮箱
-                <input :value="user.email" type="email" disabled class="field-input bg-stone-50 text-stone-400" />
+                <input :value="user.email" type="email" disabled class="field-input bg-zinc-50 text-zinc-500" />
               </label>
               <label class="field-label sm:col-span-2">
                 手机号
                 <span class="relative mt-1.5 block">
-                  <Smartphone :size="14" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-300" />
+                  <Smartphone :size="14" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-300" />
                   <input
                     v-model="phone"
                     type="tel"
@@ -247,7 +247,7 @@ async function logout() {
                     placeholder="未绑定，留空保存可解绑"
                   />
                 </span>
-                <span class="mt-1 block text-[10px] font-normal text-stone-400">
+                <span class="mt-1 block text-[11px] font-normal text-zinc-500">
                   当前版本直接保存手机号，不做短信验证。
                 </span>
               </label>
@@ -275,14 +275,14 @@ async function logout() {
             </div>
           </section>
 
-          <section class="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm shadow-stone-900/[0.03] sm:p-6">
+          <section class="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm shadow-zinc-900/[0.03] sm:p-6">
             <div class="flex items-start gap-3">
               <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-600">
                 <KeyRound :size="17" />
               </span>
               <div>
-                <h2 class="text-sm font-semibold text-stone-800">修改密码</h2>
-                <p class="mt-1 text-[11px] text-stone-400">修改后建议重新登录一次。</p>
+                <h2 class="text-sm font-semibold text-zinc-800">修改密码</h2>
+                <p class="mt-1 text-[11px] text-zinc-500">修改后建议重新登录一次。</p>
               </div>
             </div>
 
@@ -343,7 +343,7 @@ async function logout() {
         </div>
       </div>
 
-      <div v-else class="rounded-2xl border border-stone-200 bg-white p-10 text-center text-sm text-stone-400">
+      <div v-else class="rounded-2xl border border-zinc-200 bg-white p-10 text-center text-sm text-zinc-500">
         正在读取用户信息…
       </div>
     </main>

@@ -59,29 +59,29 @@ watch(
         v-if="catalog.assistantsLoading"
         class="absolute inset-0 z-10 grid place-items-center rounded-xl bg-white/60 backdrop-blur-[1px]"
       >
-        <LoaderCircle :size="20" class="animate-spin text-blue-500" />
+        <LoaderCircle :size="20" class="animate-spin text-brand-500" />
       </div>
 
       <button
         v-for="assistant in assistants"
         :key="assistant.key"
         type="button"
-        class="group flex w-full items-center gap-3 rounded-xl border border-stone-200 bg-white px-3 py-3 text-left transition hover:-translate-y-0.5 hover:border-blue-300 hover:bg-blue-50/60 hover:shadow-sm disabled:cursor-wait disabled:opacity-60"
+        class="group flex w-full items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-3 text-left transition hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-50/60 hover:shadow-sm disabled:cursor-wait disabled:opacity-60"
         :disabled="creating"
         @click="emit('pick', assistant.key)"
       >
-        <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-stone-100 text-sm font-semibold text-stone-600 transition group-hover:bg-blue-100 group-hover:text-blue-700">
+        <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-zinc-100 text-sm font-semibold text-zinc-600 transition group-hover:bg-brand-100 group-hover:text-brand-700">
           {{ assistant.shortName }}
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block text-sm font-medium text-stone-800">{{ assistant.name }}</span>
-          <span class="mt-0.5 block text-xs text-stone-500">{{ assistant.description }}</span>
+          <span class="block text-sm font-medium text-zinc-800">{{ assistant.name }}</span>
+          <span class="mt-0.5 block text-xs text-zinc-500">{{ assistant.description }}</span>
         </span>
-        <ArrowRight :size="16" class="text-stone-300 transition group-hover:translate-x-0.5 group-hover:text-blue-500" />
+        <ArrowRight :size="16" class="text-zinc-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500" />
       </button>
     </div>
 
-    <p class="mt-4 flex items-center gap-1.5 text-[11px] leading-5 text-stone-400">
+    <p class="mt-4 flex items-center gap-1.5 text-[11px] leading-5 text-zinc-500">
       <Sparkles :size="12" />
       助手只决定对话方式，你随时可以在右侧调整语气。
     </p>

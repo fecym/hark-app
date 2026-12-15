@@ -1,5 +1,3 @@
-import json
-from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
@@ -12,13 +10,13 @@ from app.api.deps import (
     SendMessageServiceDep,
     StreamMessageServiceDep,
 )
+from app.api.sse import sse_response
 from app.schemas.ai_config import AIConfigUpdate
 from app.schemas.conversation import (
     ConversationCreate,
     ConversationUpdate,
     MessageCreate,
 )
-from app.services.stream_message_service import StreamEvent
 from app.utils.auth import CurrentUserDep, get_current_user
 from app.utils.response import success_response
 
@@ -111,45 +109,6 @@ async def update_conversation_ai_config(
 
 
 
-def _encode_sse_event(event: StreamEvent) -> str:
-    """把业务事件编码成 SSE 文本。
-
-    SSE 格式固定为：
-        event: 事件名
-        data: JSON 数据
-        空行
-    业务 Service 只产出 StreamEvent，不关心这些协议字符。
-    """
-    payload = json.dumps(event.data, ensure_ascii=False, separators=(",", ":"))
-    return f"event: {event.event}\ndata: {payload}\n\n"
-
-
-async def _encode_event_stream(
-    events: AsyncIterator[StreamEvent],
-) -> AsyncIterator[str]:
-    """逐条编码事件。
-
-    客户端断开时，StreamingResponse 会取消这里；取消会继续传递到
-    StreamMessageService.stream() 的 CancelledError 分支，从而保存部分文本。
-    """
-    async for event in events:
-        yield _encode_sse_event(event)
-
-
-def _sse_response(events: AsyncIterator[StreamEvent]) -> StreamingResponse:
-    """创建 SSE 响应，并关闭代理层缓冲，避免 token 被攒到最后才显示。"""
-    return StreamingResponse(
-        _encode_event_stream(events),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            # Nginx 等反向代理看到这个头后不会缓冲 SSE 响应。
-            "X-Accel-Buffering": "no",
-        },
-    )
-
-
 @router.post("/{conversation_id}/messages")
 async def send_message(
     conversation_id: UUID,
@@ -179,7 +138,7 @@ async def stream_message(
     """SSE 发送入口。
 
     关键顺序：先在普通 HTTP 请求阶段执行 prepare()，完成参数校验、归属校验、
-    幂等检查和 T1 落库；全部通过后才返回 StreamingResponse。
+    幂等检查、T1 落库和模型上下文构建；全部通过后才返回 StreamingResponse。
     这样“未配置模型 / 正在生成 / 会话不存在”等错误仍然是普通 4xx JSON，
     只有模型调用阶段发生的错误才会变成 SSE 的 error 事件。
     """
@@ -188,4 +147,4 @@ async def stream_message(
         payload,
         current_user.id,
     )
-    return _sse_response(service.stream_prepared(preparation))
+    return sse_response(service.stream(preparation))

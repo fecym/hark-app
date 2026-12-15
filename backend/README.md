@@ -80,7 +80,7 @@ app/
 ├─ api/deps.py       依赖注入组装
 ├─ core/             配置、安全、错误码、异常、日志
 ├─ db/               Engine、Session、Base
-├─ llm/              协议契约、Chat Completions/Responses 适配器
+├─ llm/              类型、SDK、Chat Completions/Responses 协议和客户端
 ├─ models/           SQLAlchemy 模型
 ├─ repositories/     可选数据访问层
 ├─ schemas/          Pydantic 请求/响应模型

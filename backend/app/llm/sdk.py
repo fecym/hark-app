@@ -1,15 +1,16 @@
-"""模型适配器共享的工具。
+"""模型 SDK 的公共基础设施。
 
-这里放两种协议都需要的能力：
-- 读取 OpenAI SDK / 原始 JSON 字段；
-- 创建 AsyncOpenAI 客户端；
-- 统一转换供应商异常；
-- 安全关闭客户端。
+这里只放与具体协议无关的底层工具：
+- 创建/关闭 AsyncOpenAI 客户端；
+- 读取普通对象或 dict 字段；
+- 兼容文本片段格式；
+- 规范化 Base URL；
+- 把 OpenAI SDK 异常转换成统一业务异常。
 
-协议特有的请求和响应解析不放在这里。
+这里不放 Chat Completions 或 Responses 的请求结构，也不放业务事务。
 """
 
-import logging
+from collections.abc import Callable
 from typing import Any
 
 import openai
@@ -17,10 +18,10 @@ from openai import AsyncOpenAI
 
 from app.core.error_codes import ErrorCode
 from app.core.exceptions import AppError
-from app.llm.contracts import ClientFactory
 from app.models.llm_profiles import LLMProfile
 
-logger = logging.getLogger("app.llm")
+# 仅供单元测试注入假 SDK 客户端，不是业务扩展点。
+SDKClientFactory = Callable[[LLMProfile, str | None], Any]
 
 
 def read_field(value: Any, key: str, default: Any = None) -> Any:
@@ -49,7 +50,11 @@ def extract_text(value: Any) -> str:
 
 
 def normalize_base_url(base_url: str) -> str:
-    """base_url 统一保存 API 根路径，适配器自己拼接协议后缀。"""
+    """把用户填写的 Base URL 统一成 SDK 需要的根路径。
+
+    有些供应商会直接复制完整的 /chat/completions 或 /responses 地址，
+    这里去掉协议后缀，SDK 自己再拼接对应路径，避免出现重复后缀。
+    """
     normalized = base_url.strip().rstrip("/")
     for suffix in ("/chat/completions", "/responses"):
         if normalized.endswith(suffix):
@@ -60,11 +65,10 @@ def normalize_base_url(base_url: str) -> str:
 def create_openai_client(
     profile: LLMProfile,
     api_key: str | None,
-    client_factory: ClientFactory | None = None,
+    client_factory: SDKClientFactory | None = None,
 ) -> Any:
-    """创建协议适配器使用的客户端。
+    """创建当前请求使用的 AsyncOpenAI 客户端。
 
-    client_factory 主要用于单元测试注入假客户端。
     本地 Ollama 等无 Key 服务使用 not-needed 占位，避免 SDK 初始化失败。
     """
     if client_factory is not None:
@@ -79,13 +83,13 @@ def create_openai_client(
 
 
 async def close_client(client: Any) -> None:
-    """关闭客户端释放底层连接。"""
+    """关闭 SDK 客户端，释放底层连接。"""
     close = getattr(client, "close", None)
     if close is not None:
         await close()
 
 
-def extract_provider_message(exc: Exception) -> str | None:
+def _extract_provider_message(exc: Exception) -> str | None:
     """提取供应商 4xx/5xx 响应中的安全错误说明，供开发环境定位参数问题。"""
     body = getattr(exc, "body", None)
     if isinstance(body, dict):
@@ -94,6 +98,7 @@ def extract_provider_message(exc: Exception) -> str | None:
             message = error.get("message")
             if isinstance(message, str) and message.strip():
                 return message.strip()[:500]
+
     response = getattr(exc, "response", None)
     if response is not None:
         text_value = getattr(response, "text", "") or ""
@@ -103,7 +108,7 @@ def extract_provider_message(exc: Exception) -> str | None:
 
 
 def map_provider_error(exc: Exception) -> AppError:
-    """把不同 SDK 异常转换成统一的 50201 业务错误。"""
+    """把 SDK 异常转换成统一的 50201 业务错误。"""
     if isinstance(exc, openai.APITimeoutError):
         message = "模型服务响应超时，请稍后重试"
     elif isinstance(exc, openai.AuthenticationError):
@@ -119,7 +124,7 @@ def map_provider_error(exc: Exception) -> AppError:
 
     data = None
     if isinstance(exc, openai.APIStatusError):
-        provider_message = extract_provider_message(exc)
+        provider_message = _extract_provider_message(exc)
         data = {
             "providerStatus": exc.status_code,
             "providerMessage": provider_message or "供应商未返回详细说明",

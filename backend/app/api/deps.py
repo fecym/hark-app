@@ -97,7 +97,7 @@ def get_generation_lifecycle(
 ) -> GenerationLifecycle:
     """创建同步/SSE 共享的业务生命周期。
 
-    它只处理校验、幂等、T1/T2、标题和失败落库，不关心响应是 JSON 还是 SSE。
+    它只处理校验、幂等、T1/T2、上下文构建、标题和失败落库，不关心响应是 JSON 还是 SSE。
     两个发送服务复用同一套业务规则，避免以后修一个 bug 要改两份代码。
     """
     return GenerationLifecycle(

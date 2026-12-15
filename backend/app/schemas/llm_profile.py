@@ -21,7 +21,7 @@ class LLMProfileCreate(BaseModel):
     api_key: SecretStr | None = Field(default=None, alias="apiKey")
     model_name: str = Field(..., alias="model", max_length=100)
     timeout_seconds: int = Field(default=60, alias="timeoutSeconds", ge=1)
-    # 某些推理模型不接受 temperature，为空时适配器不会发送该参数。
+    # 某些推理模型不接受 temperature，为空时模型客户端不会发送该参数。
     temperature: float | None = Field(default=None, ge=0, le=2)
     max_output_tokens: int = Field(default=2048, alias="maxOutputTokens", ge=1)
     is_active: bool = Field(default=True, alias="isActive")

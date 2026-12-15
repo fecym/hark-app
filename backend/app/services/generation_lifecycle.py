@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.error_codes import ErrorCode
 from app.core.exceptions import AppError, BusinessRuleError, ConflictError
-from app.llm.contracts import LLMMessage, LLMResult
+from app.llm.types import LLMMessage, LLMResult
 from app.models import AiConfigs, Conversation, GenerationRun, Message
 from app.models.llm_profiles import LLMProfile
 from app.models.message import MessageKind, MessageRole, MessageStatus
@@ -48,10 +48,11 @@ class GenerationReservation:
 
 @dataclass
 class PreparedGeneration:
-    """可以真正调用模型的新生成任务。"""
+    """完成全部准备、可以直接调用模型的新生成任务。"""
 
     reservation: GenerationReservation
     api_key: str | None
+    messages: list[LLMMessage]
 
 
 @dataclass
@@ -87,21 +88,30 @@ class GenerationLifecycle:
         self.conversation_service = conversation_service
         self.llm_profiles_service = llm_profiles_service
 
-    async def prepare(
+    async def prepare_generation(
         self,
         conversation_id: UUID,
         payload: MessageCreate,
         user_id: UUID,
     ) -> PreparationResult:
-        """完成所有模型调用前的准备工作和 T1 落库。
+        """完成所有模型调用前的准备工作。
+
+        同步 JSON 和 SSE 共用这一份准备逻辑，统一完成：
+
+        1. 输入校验、会话归属和 active 状态检查；
+        2. clientMessageId 幂等检查；
+        3. 同会话 running GenerationRun 并发检查；
+        4. 读取 AIConfig、默认 LLM Profile 并解密 API Key；
+        5. T1：保存 user Message、assistant 占位和 GenerationRun；
+        6. 构建 system prompt + 最近已完成聊天上下文。
 
         返回两类结果：
         - ExistingGenerationResult：同一 clientMessageId 已存在，直接重放；
-        - PreparedGeneration：新任务已经写入数据库，可以开始调用模型。
+        - PreparedGeneration：新任务已经落库，并且 messages 已准备好，
+          可以直接交给 LLMClient.complete() 或 LLMClient.stream()。
 
-        同步和 SSE 都在进入响应前调用这个方法，因此：
-        - 校验失败可以正常返回 4xx JSON；
-        - SSE 不会在响应已经开始后才报参数错误。
+        对 SSE 来说，调用方必须在创建 StreamingResponse 之前执行本方法，
+        这样参数错误、无默认模型、并发生成等仍然可以返回普通 4xx JSON。
         """
         content, client_message_id = self._validate_payload(payload)
         conversation = await self._get_sendable_conversation(
@@ -109,7 +119,7 @@ class GenerationLifecycle:
             user_id,
         )
 
-        # 幂等结果
+        # 幂等命中时直接返回，不再查历史消息，也不调用模型。
         existing = await self._get_idempotent_result(
             conversation_id,
             client_message_id,
@@ -123,7 +133,7 @@ class GenerationLifecycle:
             user_id,
         )
 
-        # 生成消息、运行记录
+        # T1：先保存用户消息、assistant 占位和 GenerationRun。
         reservation = await self._reserve_generation(
             conversation=conversation,
             ai_config=ai_config,
@@ -131,7 +141,36 @@ class GenerationLifecycle:
             content=content,
             client_message_id=client_message_id,
         )
-        return PreparedGeneration(reservation=reservation, api_key=api_key)
+
+        # 上下文构建属于准备阶段，失败时保留 T1 记录并标记 failed，
+        # 同步和 SSE 都走同一套失败处理。
+        try:
+            messages = await self._build_messages(reservation)
+        except AppError as exc:
+            await self.mark_generation_failed(
+                reservation,
+                code=exc.code,
+                message=exc.message,
+            )
+            raise self.persisted_error(exc, reservation) from exc
+        except Exception as exc:
+            logger.exception(
+                "failed to build generation context conversation_id=%s generation_id=%s",
+                reservation.conversation.id,
+                reservation.generation_run.id,
+            )
+            await self.mark_generation_failed(
+                reservation,
+                code=ErrorCode.INTERNAL_ERROR,
+                message="构建模型上下文失败",
+            )
+            raise self.internal_error(reservation) from exc
+
+        return PreparedGeneration(
+            reservation=reservation,
+            api_key=api_key,
+            messages=messages,
+        )
 
     @staticmethod
     def _validate_payload(payload: MessageCreate) -> tuple[str, str]:
@@ -279,11 +318,15 @@ class GenerationLifecycle:
             generation_run=generation_run,
         )
 
-    async def build_messages(
+    async def _build_messages(
         self,
         reservation: GenerationReservation,
     ) -> list[LLMMessage]:
-        """构建发送给模型的统一消息：system prompt + 最近已完成聊天。"""
+        """构建发送给模型的统一消息：system prompt + 最近已完成聊天。
+
+        该方法由 prepare_generation() 内部调用，外部不需要单独调用，
+        避免同步和 SSE 各自编排“准备”和“构建上下文”。
+        """
         history = await self._load_context_messages(reservation.conversation.id)
         return [
             LLMMessage(
@@ -333,22 +376,6 @@ class GenerationLifecycle:
             raise
 
         return self.to_send_out(reservation)
-
-    async def update_generation_progress(
-        self,
-        reservation: GenerationReservation,
-        content: str,
-    ) -> None:
-        """阶段性保存已生成内容，供长耗时生成过程使用。
-
-        同步发送一次拿到完整结果，不需要调用它；SSE 发送会按时间间隔调用，
-        避免每个 token 都写数据库。这个方法只描述业务状态，不关心 SSE 协议。
-        """
-        assistant_message = reservation.assistant_message
-        assistant_message.content = content
-        assistant_message.status = MessageStatus.streaming
-        assistant_message.updated_at = utc_now_naive()
-        await self.db.commit()
 
     async def mark_generation_failed(
         self,

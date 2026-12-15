@@ -1,17 +1,17 @@
-"""模型调用层的公共契约。
+"""模型调用层的公共数据结构和能力协议。
 
 业务 Service 只认识这里的统一消息、统一结果和流式事件，
 不直接认识 Chat Completions 或 Responses 的原始 JSON 结构。
 
-同步发送和 SSE 发送不要互相依赖：
-- SendMessageService 只依赖 LLMCompleter.complete()；
-- StreamMessageService 只依赖 LLMStreamer.stream()；
-- 两种传输只在 GenerationLifecycle 这一层共享业务状态机。
+同步/SSE 的能力边界仍然保留在类型层面：
+- SendMessageService 只声明需要 LLMCompleter.complete()；
+- StreamMessageService 只声明需要 LLMStreamer.stream()；
+- 具体协议差异集中在 client.py 的私有方法中。
 """
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
 from app.models.llm_profiles import LLMProfile
 
@@ -62,7 +62,7 @@ class LLMCompleted:
 
 LLMStreamEvent = LLMTextDelta | LLMUsage | LLMCompleted
 
-# TODO：这个适配器是怎么执行的
+
 class LLMCompleter(Protocol):
     """同步调用能力：一次性返回完整文本。"""
 
@@ -85,9 +85,3 @@ class LLMStreamer(Protocol):
         api_key: str | None,
         messages: list[LLMMessage],
     ) -> AsyncIterator[LLMStreamEvent]: ...
-
-
-class LLMAdapter(LLMCompleter, LLMStreamer, Protocol):
-    """同时支持同步和流式的协议适配器接口。"""
-
-ClientFactory = Callable[[LLMProfile, str | None], Any]

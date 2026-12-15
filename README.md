@@ -37,7 +37,7 @@ hark-app/
 │  │  ├─ api/routes/     # HTTP 路由
 │  │  ├─ core/           # 配置、安全、异常、日志
 │  │  ├─ db/             # Engine / Session / Base
-│  │  ├─ llm/            # 模型协议适配和统一契约
+│  │  ├─ llm/            # 类型、SDK、Chat Completions/Responses 协议和客户端
 │  │  ├─ models/         # SQLAlchemy 模型
 │  │  ├─ repositories/   # 可选数据访问层（用户/会话）
 │  │  ├─ schemas/        # Pydantic

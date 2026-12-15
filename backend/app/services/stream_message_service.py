@@ -3,16 +3,15 @@
 职责边界：
 - 只依赖 LLMStreamer.stream()，不引用同步的 LLMCompleter.complete()；
 - 只产生 StreamEvent 业务事件，不拼接 `event:` / `data:` 字符串；
-- 复用 GenerationLifecycle 处理校验、幂等、T1/T2 和消息状态；
+- 准备阶段统一委托给 GenerationLifecycle.prepare_generation()；
 - 由路由层把 StreamEvent 编码成真正的 SSE 响应。
 
-这样同步版和 SSE 版共享的是“一次生成的业务生命周期”，
-而不是彼此的调用方式和响应格式。
+同步和 SSE 共享同一套 prepare_generation()，区别只在准备完成后
+调用 complete() 还是 stream()。
 """
 
 import asyncio
 import logging
-import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -20,9 +19,8 @@ from uuid import UUID
 
 from app.core.error_codes import ErrorCode
 from app.core.exceptions import AppError
-from app.llm.contracts import (
+from app.llm.types import (
     LLMCompleted,
-    LLMMessage,
     LLMResult,
     LLMStreamer,
     LLMTextDelta,
@@ -35,13 +33,11 @@ from app.services.generation_lifecycle import (
     ExistingGenerationResult,
     GenerationLifecycle,
     GenerationReservation,
+    PreparationResult,
     PreparedGeneration,
 )
 
 logger = logging.getLogger("app.chat.stream")
-
-# 每 0.5 秒最多保存一次 streaming 中间态，避免每个 token 都写数据库。
-STREAM_PROGRESS_FLUSH_SECONDS = 0.5
 
 
 @dataclass
@@ -54,15 +50,6 @@ class StreamEvent:
 
     event: str
     data: dict[str, Any]
-
-
-@dataclass
-class StreamPreparation:
-    """SSE 路由在开始响应前的准备结果。"""
-
-    existing_result: MessageSendOut | None = None
-    prepared: PreparedGeneration | None = None
-    messages: list[LLMMessage] | None = None
 
 
 class StreamMessageService:
@@ -81,73 +68,44 @@ class StreamMessageService:
         conversation_id: UUID,
         payload: MessageCreate,
         user_id: UUID,
-    ) -> StreamPreparation:
-        """在创建 StreamingResponse 前完成校验、幂等和 T1。
+    ) -> PreparationResult:
+        """在创建 StreamingResponse 前完成统一准备。
 
-        FastAPI 一旦返回 StreamingResponse，HTTP 头就已经发出，此时再抛
-        AppError 很难按普通 JSON 响应返回。所以参数错误、归属错误、无默认
-        模型、并发生成等都必须在这一步完成。
+        这里只做一次委托，真正的校验、幂等、T1 和上下文构建都在
+        GenerationLifecycle.prepare_generation() 中完成，和同步入口完全一致。
+
+        FastAPI 一旦返回 StreamingResponse，HTTP 头就已经发出，无法再按普通
+        JSON 返回 4xx。因此 SSE 路由必须在返回响应前调用本方法。
         """
-        preparation = await self.lifecycle.prepare(
+        return await self.lifecycle.prepare_generation(
             conversation_id,
             payload,
             user_id,
         )
+
+    async def stream(
+        self,
+        preparation: PreparationResult,
+    ) -> AsyncIterator[StreamEvent]:
+        """消费统一准备结果：幂等命中重放，新生成走模型流。"""
         if isinstance(preparation, ExistingGenerationResult):
-            return StreamPreparation(existing_result=preparation.result)
+            async for event in self._replay_existing(preparation.result):
+                yield event
+            return
 
         if not isinstance(preparation, PreparedGeneration):
             raise TypeError("unexpected generation preparation type")
 
-        reservation = preparation.reservation
-        try:
-            messages = await self.lifecycle.build_messages(reservation)
-        except AppError as exc:
-            await self._mark_failed_safely(
-                reservation,
-                code=exc.code,
-                message=exc.message,
-            )
-            raise self.lifecycle.persisted_error(exc, reservation) from exc
-        except Exception as exc:
-            logger.exception(
-                "failed to build stream context conversation_id=%s generation_id=%s",
-                reservation.conversation.id,
-                reservation.generation_run.id,
-            )
-            await self._mark_failed_safely(
-                reservation,
-                code=ErrorCode.INTERNAL_ERROR,
-                message="构建模型上下文失败",
-            )
-            raise self.lifecycle.internal_error(reservation) from exc
-
-        return StreamPreparation(prepared=preparation, messages=messages)
-
-    async def stream_prepared(
-        self,
-        preparation: StreamPreparation,
-    ) -> AsyncIterator[StreamEvent]:
-        """统一处理“新生成”和“幂等重放”两种准备结果。"""
-        if preparation.existing_result is not None:
-            async for event in self._replay_existing(preparation.existing_result):
-                yield event
-            return
-
-        async for event in self.stream(preparation):
+        async for event in self._stream_generation(preparation):
             yield event
 
-    async def stream(
+    async def _stream_generation(
         self,
-        preparation: StreamPreparation,
+        prepared: PreparedGeneration,
     ) -> AsyncIterator[StreamEvent]:
         """把模型流转换为业务事件，并维护消息/GenerationRun 状态。"""
-        if preparation.prepared is None or preparation.messages is None:
-            raise RuntimeError("stream preparation is incomplete")
-
-        prepared = preparation.prepared
         reservation = prepared.reservation
-        messages = preparation.messages
+        messages = prepared.messages
 
         # T1 已提交，先把三个稳定 ID 发给前端。
         # 前端据此把临时用户消息替换成真实 ID，并创建 assistant 占位消息。
@@ -160,13 +118,14 @@ class StreamMessageService:
             },
         )
 
+        # 流式 delta 只保存在内存里并实时发给前端，不中途写数据库。
+        # 成功、失败、客户端取消三条最终分支会统一把结果落库。
         chunks: list[str] = []
         input_tokens = 0
         output_tokens = 0
         finish_reason: str | None = None
         received_completed = False
         finalized = False
-        last_flush = time.monotonic()
 
         model_stream = self.llm_streamer.stream(
             profile=reservation.profile,
@@ -179,13 +138,6 @@ class StreamMessageService:
                 async for event in model_stream:
                     if isinstance(event, LLMTextDelta):
                         chunks.append(event.text)
-                        now_mono = time.monotonic()
-                        if now_mono - last_flush >= STREAM_PROGRESS_FLUSH_SECONDS:
-                            await self.lifecycle.update_generation_progress(
-                                reservation,
-                                "".join(chunks),
-                            )
-                            last_flush = now_mono
                         yield StreamEvent(
                             event="delta",
                             data={"text": event.text},
@@ -207,7 +159,7 @@ class StreamMessageService:
                         finish_reason = event.finish_reason
             finally:
                 # async for 在外部任务被取消时并不保证立刻关闭内层生成器；
-                # 手动 aclose() 让 LLMClient/Adapter 的 finally 立即释放连接。
+                # 手动 aclose() 让 LLMClient 私有流方法的 finally 立即释放连接。
                 close = getattr(model_stream, "aclose", None)
                 if close is not None:
                     try:

@@ -3,15 +3,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.llm.contracts import LLMMessage, LLMTextDelta
+from app.llm.types import LLMMessage, LLMTextDelta
 from app.services.generation_lifecycle import (
     GenerationReservation,
     PreparedGeneration,
 )
-from app.services.stream_message_service import (
-    StreamMessageService,
-    StreamPreparation,
-)
+from app.services.stream_message_service import StreamMessageService
 
 
 class FakeLifecycle:
@@ -19,9 +16,6 @@ class FakeLifecycle:
 
     def __init__(self) -> None:
         self.cancelled_content: str | None = None
-
-    async def update_generation_progress(self, reservation, content: str) -> None:
-        raise AssertionError("本测试的流在 0.5 秒内结束，不应触发阶段刷新")
 
     async def mark_generation_cancelled(
         self,
@@ -41,7 +35,7 @@ class CancellingStreamer:
         raise asyncio.CancelledError()
 
 
-def make_preparation() -> StreamPreparation:
+def make_preparation() -> PreparedGeneration:
     # 这里只测试取消分支，不需要真实数据库对象。
     reservation = GenerationReservation(
         conversation=SimpleNamespace(id="conversation-id"),
@@ -51,8 +45,9 @@ def make_preparation() -> StreamPreparation:
         assistant_message=SimpleNamespace(id="assistant-message-id"),
         generation_run=SimpleNamespace(id="generation-id"),
     )
-    return StreamPreparation(
-        prepared=PreparedGeneration(reservation=reservation, api_key="secret"),
+    return PreparedGeneration(
+        reservation=reservation,
+        api_key="secret",
         messages=[LLMMessage(role="user", content="你好")],
     )
 

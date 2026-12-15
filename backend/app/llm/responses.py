@@ -1,29 +1,27 @@
-"""OpenAI Responses 协议适配器。
+"""Responses 协议实现。
 
-负责：
-- /responses 的输入映射：system -> instructions，其余消息 -> input；
-- response.output_text 或 output[].content[].text 的文本提取；
-- input_tokens / output_tokens 的 usage 转换。
+只负责这一个协议：
+- system prompt 放 instructions，其余消息放 input；
+- 同步响应优先读取 output_text，必要时解析 output[].content[].text；
+- 流式响应读取 output_text.delta / response.completed / response.incomplete。
 
-不负责消息落库、事务、重试或标题更新。
+同步和流式放在同一个文件，因为它们共享请求结构和协议语义。
 """
 
-import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
 from app.core.error_codes import ErrorCode
 from app.core.exceptions import AppError
-from app.llm.common import (
+from app.llm.sdk import (
+    SDKClientFactory,
     close_client,
     create_openai_client,
     extract_text,
     map_provider_error,
     read_field,
 )
-from app.llm.contracts import (
-    ClientFactory,
-    LLMAdapter,
+from app.llm.types import (
     LLMCompleted,
     LLMMessage,
     LLMResult,
@@ -32,8 +30,6 @@ from app.llm.contracts import (
     LLMUsage,
 )
 from app.models.llm_profiles import LLMProfile
-
-logger = logging.getLogger("app.llm.responses")
 
 
 def extract_responses_result(response: Any) -> LLMResult:
@@ -55,7 +51,10 @@ def extract_responses_result(response: Any) -> LLMResult:
 
     usage = read_field(response, "usage")
     incomplete = read_field(response, "incomplete_details")
-    finish_reason = read_field(incomplete, "reason") or read_field(response, "status")
+    finish_reason = read_field(incomplete, "reason") or read_field(
+        response,
+        "status",
+    )
 
     return LLMResult(
         content=content,
@@ -65,11 +64,47 @@ def extract_responses_result(response: Any) -> LLMResult:
     )
 
 
-class ResponsesAdapter(LLMAdapter):
-    """Responses 协议实现。"""
+class ResponsesProtocol:
+    """Responses 协议的同步和流式调用。"""
 
-    def __init__(self, client_factory: ClientFactory | None = None) -> None:
+    def __init__(self, client_factory: SDKClientFactory | None = None) -> None:
         self.client_factory = client_factory
+
+    def _build_request(
+        self,
+        profile: LLMProfile,
+        messages: list[LLMMessage],
+        *,
+        stream: bool,
+    ) -> dict[str, Any]:
+        """构造请求体。
+
+        Responses 不允许把 system 当作普通 input 消息放在最前面：
+        system prompt 放 instructions；user/assistant 对话放 input。
+        """
+        system_parts = [
+            message.content for message in messages if message.role == "system"
+        ]
+        input_messages = [
+            {"role": message.role, "content": message.content}
+            for message in messages
+            if message.role != "system"
+        ]
+
+        kwargs: dict[str, Any] = {
+            "model": profile.model_name,
+            "input": input_messages,
+            "max_output_tokens": profile.max_output_tokens,
+        }
+        if stream:
+            kwargs["stream"] = True
+        if profile.temperature is not None:
+            kwargs["temperature"] = profile.temperature
+        instructions = "\n\n".join(system_parts).strip()
+        if instructions:
+            kwargs["instructions"] = instructions
+
+        return kwargs
 
     async def complete(
         self,
@@ -78,30 +113,9 @@ class ResponsesAdapter(LLMAdapter):
         api_key: str | None,
         messages: list[LLMMessage],
     ) -> LLMResult:
+        """同步调用：等待完整回复并返回统一结果。"""
+        kwargs = self._build_request(profile, messages, stream=False)
         client = create_openai_client(profile, api_key, self.client_factory)
-
-        # Responses 不允许把 system 当作普通 input 消息放在最前面：
-        # system prompt 放 instructions；user/assistant 对话放 input。
-        system_parts = [
-            message.content for message in messages if message.role == "system"
-        ]
-        input_messages = [
-            {"role": message.role, "content": message.content}
-            for message in messages
-            if message.role != "system"
-        ]
-
-        kwargs: dict[str, Any] = {
-            "model": profile.model_name,
-            "input": input_messages,
-            "max_output_tokens": profile.max_output_tokens,
-        }
-        # temperature 是可选参数；为空时不传，避免模型不支持该字段时返回 400。
-        if profile.temperature is not None:
-            kwargs["temperature"] = profile.temperature
-        instructions = "\n\n".join(system_parts).strip()
-        if instructions:
-            kwargs["instructions"] = instructions
 
         try:
             response = await client.responses.create(**kwargs)
@@ -109,16 +123,9 @@ class ResponsesAdapter(LLMAdapter):
         except AppError:
             raise
         except Exception as exc:
-            logger.warning(
-                "Responses call failed provider=%s model=%s error_type=%s",
-                profile.provider,
-                profile.model_name,
-                type(exc).__name__,
-            )
             raise map_provider_error(exc) from exc
         finally:
             await close_client(client)
-
 
     async def stream(
         self,
@@ -127,29 +134,11 @@ class ResponsesAdapter(LLMAdapter):
         api_key: str | None,
         messages: list[LLMMessage],
     ) -> AsyncIterator[LLMStreamEvent]:
-        """以 SSE 方式消费 /responses 流，并转换成统一事件。"""
+        """流式调用：把 Responses event 转换为统一事件。"""
+        kwargs = self._build_request(profile, messages, stream=True)
         client = create_openai_client(profile, api_key, self.client_factory)
-        system_parts = [
-            message.content for message in messages if message.role == "system"
-        ]
-        input_messages = [
-            {"role": message.role, "content": message.content}
-            for message in messages
-            if message.role != "system"
-        ]
-        kwargs: dict[str, Any] = {
-            "model": profile.model_name,
-            "input": input_messages,
-            "max_output_tokens": profile.max_output_tokens,
-            "stream": True,
-        }
-        if profile.temperature is not None:
-            kwargs["temperature"] = profile.temperature
-        instructions = "\n\n".join(system_parts).strip()
-        if instructions:
-            kwargs["instructions"] = instructions
-
         completed = False
+
         try:
             stream = await client.responses.create(**kwargs)
             async for event in stream:
@@ -162,12 +151,15 @@ class ResponsesAdapter(LLMAdapter):
                     response = read_field(event, "response", event)
                     usage = read_field(response, "usage")
                     yield LLMUsage(
-                        input_tokens=int(read_field(usage, "input_tokens", 0) or 0),
-                        output_tokens=int(read_field(usage, "output_tokens", 0) or 0),
+                        input_tokens=int(
+                            read_field(usage, "input_tokens", 0) or 0
+                        ),
+                        output_tokens=int(
+                            read_field(usage, "output_tokens", 0) or 0
+                        ),
                     )
                     # Responses 协议有明确的 completed/incomplete 结束事件。
-                    # 不在这里“兜底伪造完成”，否则连接中途断开会被误判成正常结束；
-                    # StreamMessageService 会检查是否收到 LLMCompleted 并返回流提前结束。
+                    # 不在这里“兜底伪造完成”，否则连接中途断开会被误判成正常结束。
                     yield LLMCompleted(
                         finish_reason=read_field(response, "status")
                         or event_type.removeprefix("response.")
@@ -189,12 +181,6 @@ class ResponsesAdapter(LLMAdapter):
         except AppError:
             raise
         except Exception as exc:
-            logger.warning(
-                "Responses stream failed provider=%s model=%s error_type=%s",
-                profile.provider,
-                profile.model_name,
-                type(exc).__name__,
-            )
             raise map_provider_error(exc) from exc
         finally:
             await close_client(client)

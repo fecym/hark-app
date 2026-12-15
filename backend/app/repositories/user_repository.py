@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import cast
 from uuid import UUID
 
@@ -7,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User, UserToken
 from app.schemas.user import UpdateUserRequest
+from app.utils.time import utc_now
 
 
 async def get_user_by_token(db: AsyncSession, token: str) -> User | None:
@@ -20,7 +20,7 @@ async def get_user_by_token(db: AsyncSession, token: str) -> User | None:
         .join(UserToken, UserToken.user_id == User.id)
         .where(
             UserToken.token == token,
-            UserToken.expires_at > datetime.now(),
+            UserToken.expires_at > utc_now(),
             User.is_active.is_(True),
         )
     )

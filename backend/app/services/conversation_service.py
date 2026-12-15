@@ -12,7 +12,7 @@ from app.schemas.conversation import (
     ConversationSummaryOut,
 )
 from app.schemas.message import MessageOut
-from app.utils.time import utc_now, utc_now_naive
+from app.utils.time import utc_now
 
 # 新建会话
 #   -> 用户选择助手
@@ -75,10 +75,9 @@ class ConversationService:
         assistant_data = await self.assistant_service.get_assistant_by_key(payload.assistant_key)
         tone_data = await self.tone_service.get_tone_by_key(assistant_data.default_tone_key, user_id)
 
-        # 注意：Conversation/AiConfigs/greeting 的 created_at 是 WITHOUT TIME ZONE，
-        # 而 Conversation.last_message_at 是 WITH TIME ZONE，必须分别使用不同时间值。
+        # created_at / updated_at 由 Base 的 UTCDateTime 自动生成；
+        # last_message_at 是业务时间，需要显式记录当前 UTC 时间。
         now = utc_now()
-        now_naive = utc_now_naive()
 
         try:
             conversation = Conversation(
@@ -88,8 +87,6 @@ class ConversationService:
                 user_id=user_id,
                 status='active',
                 assistant_preset_id=assistant_data.id,
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             self.db.add(conversation)
 
@@ -106,8 +103,6 @@ class ConversationService:
                 tone_text=tone_data.description if tone_data else assistant_data.default_tone_text,
                 max_reply_len=assistant_data.default_max_reply_len,
                 version=1,
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             self.db.add(ai_configs)
 
@@ -117,11 +112,9 @@ class ConversationService:
                 kind=MessageKind.greeting,
                 content=assistant_data.greeting,
                 status=MessageStatus.completed,
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             self.db.add(greeting)
-            await self.db.flush()  # 回填 greeting.created_at
+            await self.db.flush()  # 回填 greeting.id 和默认时间字段
             # last_message_at 是 TIMESTAMPTZ，接收带 UTC 时区的时间。
             conversation.last_message_at = now
 
@@ -163,7 +156,15 @@ class ConversationService:
         if not conversation:
             raise ResourceNotFoundError("会话不存在")
 
-        stmt = update(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id).values(status='deleted', deleted_at=func.now())
+        now = utc_now()
+        stmt = (
+            update(Conversation)
+            .where(
+                Conversation.id == conversation_id,
+                Conversation.user_id == user_id,
+            )
+            .values(status='deleted', deleted_at=now)
+        )
         res = await self.db.execute(stmt)
         await self.db.commit()
         return res.rowcount > 0

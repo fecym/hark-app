@@ -27,7 +27,7 @@ from app.schemas.conversation import MessageCreate
 from app.schemas.message import MessageOut, MessageSendOut
 from app.services.conversation_service import ConversationService
 from app.services.llm_profiles_service import LLMProfilesService
-from app.utils.time import utc_now, utc_now_naive
+from app.utils.time import utc_now
 
 logger = logging.getLogger("app.chat.lifecycle")
 
@@ -275,10 +275,10 @@ class GenerationLifecycle:
         client_message_id: str,
     ) -> GenerationReservation:
         """T1：先保存用户消息、助手占位和 GenerationRun，再调用模型。"""
-        now = utc_now()              # TIMESTAMPTZ 列
-        now_naive = utc_now_naive()  # TIMESTAMP WITHOUT TIME ZONE 列
+        now = utc_now()
 
         try:
+            # created_at / updated_at 由 Base 的 UTCDateTime 默认值自动维护。
             user_message = Message(
                 conversation_id=conversation.id,
                 role=MessageRole.user,
@@ -286,9 +286,6 @@ class GenerationLifecycle:
                 content=content,
                 status=MessageStatus.completed,
                 client_message_id=client_message_id,
-                # messages 的时间列是 WITHOUT TIME ZONE。
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             self.db.add(user_message)
             await self.db.flush()
@@ -300,8 +297,6 @@ class GenerationLifecycle:
                 content="",
                 status=MessageStatus.pending,
                 reply_to_message_id=user_message.id,
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             self.db.add(assistant_message)
             await self.db.flush()
@@ -319,14 +314,13 @@ class GenerationLifecycle:
                 config_snapshot=self._config_snapshot(ai_config),
                 llm_profile_snapshot=self._profile_snapshot(profile),
                 status="running",
+                # started_at 是业务事件时间，必须显式记录；created_at/updated_at 自动生成。
                 started_at=now,
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             self.db.add(generation_run)
 
+            # last_message_at 是业务时间；conversation.updated_at 由 onupdate=utc_now 自动维护。
             conversation.last_message_at = now
-            conversation.updated_at = now_naive
             await self.db.commit()
         except Exception:
             await self.db.rollback()
@@ -366,7 +360,6 @@ class GenerationLifecycle:
     ) -> MessageSendOut:
         """T2：模型成功后更新最终内容、用量、标题和会话时间。"""
         finished_at = utc_now()
-        finished_at_naive = utc_now_naive()
         assistant_message = reservation.assistant_message
         generation_run = reservation.generation_run
         conversation = reservation.conversation
@@ -374,21 +367,18 @@ class GenerationLifecycle:
         try:
             assistant_message.content = result.content
             assistant_message.status = MessageStatus.completed
-            assistant_message.updated_at = finished_at_naive
 
             generation_run.status = "succeeded"
             generation_run.input_tokens = result.input_tokens
             generation_run.output_tokens = result.output_tokens
+            # finished_at 是业务事件时间，必须显式记录。
             generation_run.finished_at = finished_at
-            generation_run.updated_at = finished_at_naive
 
             conversation.last_message_at = finished_at
-            conversation.updated_at = finished_at_naive
 
             await self._update_auto_title(
                 conversation,
                 generated_at=finished_at,
-                updated_at=finished_at_naive,
             )
 
             await self.db.commit()
@@ -410,7 +400,6 @@ class GenerationLifecycle:
     ) -> None:
         """模型失败时保存失败状态；用户消息和已经收到的部分回复始终保留。"""
         now = utc_now()
-        now_naive = utc_now_naive()
         assistant_message = reservation.assistant_message
         generation_run = reservation.generation_run
 
@@ -423,16 +412,13 @@ class GenerationLifecycle:
             "errorCode": int(code),
             "message": message,
         }
-        assistant_message.updated_at = now_naive
 
         generation_run.status = "failed"
         generation_run.error_code = int(code)
         generation_run.error_message = message
         generation_run.finished_at = now
-        generation_run.updated_at = now_naive
 
         reservation.conversation.last_message_at = now
-        reservation.conversation.updated_at = now_naive
         await self.db.commit()
         await self.db.refresh(assistant_message)
 
@@ -444,20 +430,16 @@ class GenerationLifecycle:
     ) -> None:
         """客户端断开或停止 SSE 时保留已生成的部分内容。"""
         now = utc_now()
-        now_naive = utc_now_naive()
         assistant_message = reservation.assistant_message
         generation_run = reservation.generation_run
 
         assistant_message.content = partial_content
         assistant_message.status = MessageStatus.cancelled
-        assistant_message.updated_at = now_naive
 
         generation_run.status = "cancelled"
         generation_run.finished_at = now
-        generation_run.updated_at = now_naive
 
         reservation.conversation.last_message_at = now
-        reservation.conversation.updated_at = now_naive
         await self.db.commit()
         await self.db.refresh(assistant_message)
 
@@ -624,7 +606,6 @@ class GenerationLifecycle:
         conversation: Conversation,
         *,
         generated_at: datetime,
-        updated_at: datetime,
     ) -> None:
         if (
             conversation.title_source != "default"
@@ -646,6 +627,7 @@ class GenerationLifecycle:
             return
 
         title = make_conversation_title(first_user_content)
+        # updated_at 由 Base 的 onupdate=utc_now 自动维护，不需要手动传。
         result = await self.db.execute(
             update(Conversation)
             .where(
@@ -657,7 +639,6 @@ class GenerationLifecycle:
                 title=title,
                 title_source="auto",
                 title_generated_at=generated_at,
-                updated_at=updated_at,
             )
         )
         if result.rowcount and result.rowcount > 0:

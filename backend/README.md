@@ -47,7 +47,7 @@ uv run alembic check
 当前迁移 head：
 
 ```text
-a9d4e2c7b1f3 (head)
+2fa6449ec61a (head)
 ```
 
 旧数据库处理、切库步骤、方言差异和排错见 [数据库迁移与切换指南.md](../docs/数据库迁移与切换指南.md)。

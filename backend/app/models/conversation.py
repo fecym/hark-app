@@ -11,12 +11,13 @@
 # | deleted_at          | datetime     | nullable                          | 软删除时间              |
 # | archived_at         | datetime     | nullable                          | 归档时间                |
 from datetime import datetime
-from uuid import uuid4, UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import String, DateTime, func, ForeignKey, ForeignKeyConstraint, Index, text
+from sqlalchemy import ForeignKey, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.db.types import UTCDateTime
 
 
 class Conversation(Base):
@@ -30,11 +31,11 @@ class Conversation(Base):
                                         default="active")
 
     title_source: Mapped[str] = mapped_column(String(20), nullable=False, comment="标题来源: user/auto/default", default="default")
-    title_generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, comment="标题生成时间")
+    title_generated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, comment="标题生成时间")
 
-    last_message_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True, comment="列表排序")
-    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True, comment="软删除时间")
-    archived_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True, comment="归档时间")
+    last_message_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, comment="列表排序")
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, comment="软删除时间")
+    archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, comment="归档时间")
 
     __table_args__ = (
 

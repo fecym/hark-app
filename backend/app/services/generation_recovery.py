@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.error_codes import ErrorCode
 from app.models import GenerationRun, Message
 from app.models.message import MessageStatus
-from app.utils.time import utc_now, utc_now_naive
+from app.utils.time import utc_now
 
 logger = logging.getLogger("app.chat.recovery")
 
@@ -28,8 +28,7 @@ async def fail_stale_running_generations(db: AsyncSession) -> int:
 
     返回被恢复的 GenerationRun 数量，方便启动日志记录。
     """
-    finished_at = utc_now()              # generation_runs.finished_at 是 TIMESTAMPTZ
-    updated_at_naive = utc_now_naive()   # messages.updated_at 是 TIMESTAMP WITHOUT TIME ZONE
+    finished_at = utc_now()
 
     running_runs = list(
         (
@@ -60,7 +59,6 @@ async def fail_stale_running_generations(db: AsyncSession) -> int:
             error_code=int(ErrorCode.INTERNAL_ERROR),
             error_message=INTERRUPTED_MESSAGE,
             finished_at=finished_at,
-            updated_at=updated_at_naive,
         )
     )
 
@@ -79,7 +77,6 @@ async def fail_stale_running_generations(db: AsyncSession) -> int:
                 "errorCode": int(ErrorCode.INTERNAL_ERROR),
                 "message": INTERRUPTED_MESSAGE,
             },
-            updated_at=updated_at_naive,
         )
     )
 

@@ -1,10 +1,11 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, func
+from sqlalchemy import Boolean, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.db.types import UTCDateTime
 
 
 class User(Base):
@@ -33,8 +34,7 @@ class UserToken(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey(User.id),  nullable=False, index=True)
     jti: Mapped[str] = mapped_column(String(36), nullable=True, unique=True, index=True, comment="预留字段，暂时未使用，JWT ID")
     token: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
 
     __table_args__ = (
         Index("ix_user_tokens_user_expires", "user_id", "expires_at"),

@@ -1,5 +1,4 @@
 import asyncio
-from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
@@ -11,14 +10,14 @@ from app.main import app
 from app.models import AssistantPreset, Conversation, GenerationRun, Message, User
 from app.models.message import MessageKind, MessageRole, MessageStatus
 from app.services.generation_recovery import INTERRUPTED_MESSAGE
+from app.utils.time import utc_now
 from tests.conftest import TEST_DATABASE_URL
 
 
 async def _create_interrupted_generation() -> tuple[UUID, UUID]:
     engine = create_async_engine(TEST_DATABASE_URL)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    now_naive = datetime.now(UTC).replace(tzinfo=None)
-    now_aware = datetime.now(UTC)
+    now = utc_now()
 
     try:
         async with session_factory() as db:
@@ -39,8 +38,6 @@ async def _create_interrupted_generation() -> tuple[UUID, UUID]:
                 title="崩溃恢复测试",
                 status="active",
                 title_source="default",
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             db.add(conversation)
             await db.flush()
@@ -51,8 +48,6 @@ async def _create_interrupted_generation() -> tuple[UUID, UUID]:
                 kind=MessageKind.chat,
                 content="你好",
                 status=MessageStatus.completed,
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             db.add(user_message)
             await db.flush()
@@ -64,8 +59,6 @@ async def _create_interrupted_generation() -> tuple[UUID, UUID]:
                 content="",
                 status=MessageStatus.pending,
                 reply_to_message_id=user_message.id,
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             db.add(assistant_message)
             await db.flush()
@@ -82,9 +75,7 @@ async def _create_interrupted_generation() -> tuple[UUID, UUID]:
                 config_snapshot={},
                 llm_profile_snapshot={},
                 status="running",
-                started_at=now_aware,
-                created_at=now_naive,
-                updated_at=now_naive,
+                started_at=now,
             )
             db.add(run)
             await db.commit()

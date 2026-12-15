@@ -1,5 +1,4 @@
 import asyncio
-from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,14 +8,14 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models import AssistantPreset, Conversation, GenerationRun, Message, User
 from app.models.message import MessageKind, MessageRole, MessageStatus
+from app.utils.time import utc_now
 from tests.conftest import TEST_DATABASE_URL
 
 
 async def _verify_running_generation_index() -> None:
     engine = create_async_engine(TEST_DATABASE_URL)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    now_naive = datetime.now(UTC).replace(tzinfo=None)
-    now_aware = datetime.now(UTC)
+    now = utc_now()
 
     try:
         async with session_factory() as db:
@@ -37,8 +36,6 @@ async def _verify_running_generation_index() -> None:
                 title="并发生成测试",
                 status="active",
                 title_source="default",
-                created_at=now_naive,
-                updated_at=now_naive,
             )
             db.add(conversation)
             await db.flush()
@@ -51,8 +48,6 @@ async def _verify_running_generation_index() -> None:
                     kind=MessageKind.chat,
                     content="你好",
                     status=MessageStatus.completed,
-                    created_at=now_naive,
-                    updated_at=now_naive,
                 )
                 db.add(user_message)
                 await db.flush()
@@ -64,8 +59,6 @@ async def _verify_running_generation_index() -> None:
                     content="",
                     status=MessageStatus.pending,
                     reply_to_message_id=user_message.id,
-                    created_at=now_naive,
-                    updated_at=now_naive,
                 )
                 db.add(assistant_message)
                 await db.flush()
@@ -84,9 +77,7 @@ async def _verify_running_generation_index() -> None:
                     config_snapshot={},
                     llm_profile_snapshot={},
                     status="running",
-                    started_at=now_aware,
-                    created_at=now_naive,
-                    updated_at=now_naive,
+                    started_at=now,
                 )
 
             user1_id, assistant1_id = await add_messages()

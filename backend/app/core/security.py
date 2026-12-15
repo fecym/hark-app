@@ -1,18 +1,19 @@
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from uuid import UUID
 
 import jwt
 from pwdlib import PasswordHash
 
 from app.core.config import settings
+from app.utils.time import utc_now
 
 ALGORITHM = "HS256"
 password_hash = PasswordHash.recommended()
 
 
 def create_access_token(user_id: UUID) -> tuple[str, dict]:
-    now = datetime.now(UTC)
+    now = utc_now()
     jti = str(uuid.uuid4())
     expires_at = now + timedelta(days=settings.access_token_expire_days)
 

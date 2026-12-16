@@ -32,7 +32,7 @@ class MessageOut(BaseModel):
 class MessageHistoryList(BaseModel):
     list: list[MessageOut]
     has_more: bool
-    cursor: str | None = None
+    next_cursor: str | None = None
 
     model_config = ConfigDict(
         from_attributes=True,

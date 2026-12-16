@@ -303,11 +303,15 @@ class ConversationService:
 
         rows = (await self.db.execute(query)).scalars().all()
         has_more = len(rows) > limit
-        items = [MessageOut.model_validate(msg) for msg in rows[:limit]]
+        page_rows = rows[:limit]
+        items = [MessageOut.model_validate(msg) for msg in page_rows]
+        # nextCursor 必须是“本页最后一条消息”的 id，而不是多查出来的那条。
+        # 否则下一页用严格小于 cursor 查询时，会把多查出来的第一条跳过。
+        next_cursor = str(page_rows[-1].id) if has_more and page_rows else None
         return {
             "hasMore": has_more,
             "list": items,
-            "cursor": rows[-1].id if has_more else None,
+            "nextCursor": next_cursor,
         }
 
     async def update_conversation_ai_config(self, payload, conversation_id):
